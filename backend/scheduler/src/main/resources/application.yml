@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: continuum-scheduler
+
+server:
+  port: ${HTTP_PORT:8080}
+
+continuum:
+  node:
+    id: ${NODE_ID:node-1}
+    grpc-port: ${GRPC_PORT:9090}
+    data-directory: ${DATA_DIRECTORY:./data}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

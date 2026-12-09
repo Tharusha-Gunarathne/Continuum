@@ -1,0 +1,29 @@
+# Java and Maven
+target/
+*.class
+*.log
+
+# Node.js
+node_modules/
+dist/
+*.local
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Runtime data
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Operating systems
+.DS_Store
+Thumbs.db
