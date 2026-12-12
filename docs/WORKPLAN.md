@@ -15,7 +15,7 @@ Writing style: ASD-STE100 (short sentences, active voice, one term per thing).
    - `Done:` what you completed.
    - `Next:` what you will do tomorrow.
    - `Blocked:` what stops you (write "nothing" if nothing stops you).
-6. On each Sunday, attend the team call (60–90 minutes). Do the integration check for that week.
+6. Each Saturday night, attend the weekly team call. There is no fixed length. Catch up, do the integration check for that week and agree the next week (section 5.2).
 
 ---
 
@@ -75,7 +75,7 @@ Writing style: ASD-STE100 (short sentences, active voice, one term per thing).
 | k6 load test | Our own Java `LoadGenerator` in a new `client` module | The assignment requires clients that record timestamps, successes, errors and values. k6 does not record them in our format. |
 | Raft heartbeats owned by Fault Tolerance | Raft heartbeats (AppendEntries) belong to Consensus. Fault Tolerance owns worker heartbeats and leases. | No overlap. |
 | "Log replication" owned by two people | Split it (see section 4). | No overlap. |
-| Late integration (day 22) | Integrate every Sunday | Integration bugs appear early. |
+| Late integration (day 22) | Integrate at every Saturday night call | Integration bugs appear early. |
 
 ### 3.3 Code changes already done (11 December 2026)
 
@@ -177,21 +177,36 @@ Rules:
 
 ## 5. Milestones
 
-| Date | Milestone | Check (the team call shows it working) |
+| Date | Milestone | Check |
 |---|---|---|
-| Sun 13 Dec | M0: contracts drafted | `docs/contracts.md` exists. The draft proto files compile. |
-| Sun 20 Dec | M1: election | 3 nodes in `LocalCluster` elect exactly one leader. When the leader stops, a new leader is elected. |
-| Sun 27 Dec | M2: replication and jobs | A job submitted through REST is replicated, committed and applied on 3 local processes. A worker claims and completes it. |
-| Sun 3 Jan | M3: full MVP on Docker | 5 schedulers + 3 workers start with one command. Restart recovery, fencing, deduplication, client failover and lease expiry work. |
-| Sun 10 Jan | M4: evaluated | All 5 fault scenarios have measured results (CSV files and charts). The dashboard works. The report draft is complete. Feature freeze. |
+| Sun 13 Dec | M0: contracts drafted | `docs/contracts.md` exists. The draft proto files compile. The team reviews them on Mon 14 Dec. |
+| Sat 19 Dec | M1: election | 3 nodes in `LocalCluster` elect exactly one leader. When the leader stops, a new leader is elected. |
+| Sat 26 Dec | M2: replication and jobs | A job submitted through REST is replicated, committed and applied on 3 local processes. A worker claims and completes it. |
+| Sat 2 Jan | M3: full MVP on Docker | 5 schedulers + 3 workers start with one command. Restart recovery, fencing, deduplication, client failover and lease expiry work. |
+| Sat 9 Jan | M4: evaluated | All 5 fault scenarios have measured results (CSV files and charts). The dashboard works. The report draft is complete. Feature freeze. |
 | Thu 14 Jan | M5: submitted | ZIP (README + report PDF) is submitted. The video is uploaded. |
 
-### 5.1 Decision checkpoint: Sunday 27 December
+### 5.1 Decision checkpoint: Saturday 26 December
 
 - If M2 passes: continue with the plan.
 - If Raft is not reliable: everyone helps Tharusha and Ashen for 3 days. Delay the dashboard and Prometheus. Do not cut the fault scenarios.
 - If worker execution is late: keep the replicated state machine. Use one worker type only.
 - Never add new features when the week goal is not complete.
+
+### 5.2 Weekly team calls: Saturday night
+
+- One call each Saturday night. There is no fixed length. Stop when the agenda is done.
+- Do your normal task for Saturday during the day. The call comes after it.
+- Each member says what is done, what is next and what blocks them. Then the team does the check for that week.
+- On the Sunday after the call, fix the blockers that the call found.
+
+| Date | Call agenda |
+|---|---|
+| Sat 12 Dec | Kickoff. Go through section 4. Assign the proto and interface drafts. Create `docs/contracts.md`. |
+| Sat 19 Dec | M1 check: run the election test. Stop the leader. Check that a new leader is elected. |
+| Sat 26 Dec | M2 check and decision checkpoint (section 5.1): submit → replicate → claim → complete on 3 processes. Stop the leader during writes. Check that no committed job is lost. |
+| Sat 2 Jan | M3 check: one-command start of 5 schedulers + 3 workers. Show recovery, fencing and failover. Agree the report outline. |
+| Sat 9 Jan | M4 check: rehearse the full 15-minute demo. Feature freeze starts after this call. |
 
 ---
 
@@ -220,8 +235,8 @@ Goal: learn the basics. Draft the contracts.
 | Date | Team | Mansandi | Tharusha | Thisuni | Ashen |
 |---|---|---|---|---|---|
 | Fri 11 Dec | Read this plan. Install JDK 21, Docker Desktop and Node 24. Clone the repository. Run `./mvnw clean install`. | Read the Lamport 1978 paper "Time, Clocks, and the Ordering of Events", sections 1–3. | Read the Raft paper, sections 5.1–5.2. Do the interactive guide at thesecretlivesofdata.com/raft. | Read Raft paper section 5.2 (timeouts). Read DDIA chapter 8, "Unreliable networks" and "Timeouts". | Read Raft paper sections 5.3–5.4. Read DDIA chapter 5, "Implementation of replication logs". |
-| Sat 12 Dec | — | Write `LamportClock` (`tick`, `onSend`, `onReceive`) and unit tests. | Study Raft Figure 2 line by line. Write notes for Follower, Candidate and Leader rules. | Do the grpc-java "Basics" tutorial. Run one client and one server. | Learn SQLite JDBC. Write a scratch test that inserts and reads rows from a `log(idx, term, data)` table. |
-| Sun 13 Dec | **Team call (60 min):** go through section 4. Assign proto and interface drafts. Create `docs/contracts.md`. | Draft `TimeSource`, `JobEvent` and the event log format (JSON lines). | Draft `raft.proto` (RequestVote, AppendEntries). Draft `ConsensusModule`. | Draft `worker.proto` (Heartbeat, ClaimJob, CompleteJob, FailJob). List the admin fault endpoints. | Draft `LogStore`, `PersistentStateStore`, `StateMachine` and the command list. |
+| Sat 12 Dec | **Team call (Saturday night):** kickoff. See section 5.2. | Write `LamportClock` (`tick`, `onSend`, `onReceive`) and unit tests. | Study Raft Figure 2 line by line. Write notes for Follower, Candidate and Leader rules. | Do the grpc-java "Basics" tutorial. Run one client and one server. | Learn SQLite JDBC. Write a scratch test that inserts and reads rows from a `log(idx, term, data)` table. |
+| Sun 13 Dec | Write the drafts assigned at the call. Put them in `docs/contracts.md`. | Draft `TimeSource`, `JobEvent` and the event log format (JSON lines). | Draft `raft.proto` (RequestVote, AppendEntries). Draft `ConsensusModule`. | Draft `worker.proto` (Heartbeat, ClaimJob, CompleteJob, FailJob). List the admin fault endpoints. | Draft `LogStore`, `PersistentStateStore`, `StateMachine` and the command list. |
 
 ### Week 1 — Contracts, networking, election (Mon 14 Dec – Sun 20 Dec)
 
@@ -234,8 +249,8 @@ Goal: freeze the contracts. Nodes talk over gRPC. Leader election works.
 | Wed 16 Dec | Send the Lamport timestamp in gRPC metadata. Write client and server interceptors. Tharusha reviews. | Write the roles and a randomized election timeout. Use `TimeSource.monotonicNanos()`. | Write the worker skeleton: config (worker ID, scheduler addresses) and the main loop. | Write `truncateFrom` and `termAt`. Test conflict truncation. |
 | Thu 17 Dec | Write tests: Lamport values only increase, and receive = max(local, remote) + 1. | Write the `RequestVote` handler: term rules and the up-to-date log check. Persist the vote before the reply. | Add the admin endpoint `POST /admin/faults/partition {blockedPeers}`. It controls `FaultFilter`. | Write `SqlitePersistentStateStore` (term, votedFor). Use `synchronous=FULL`. Add tests. |
 | Fri 18 Dec | Write the GitHub Actions workflow: `./mvnw verify` and `npm ci && npm run build`. | Write the candidate flow: start an election, count votes, become leader, send empty AppendEntries heartbeats. | Write the `LocalCluster` harness in `integration-tests`. It starts N nodes on free ports in one JVM. | Write `InMemoryLogStore` for the tests of other members. Review the vote persistence order in Tharusha's code. |
-| Sat 19 Dec | Design the history CSV: clientId, requestId, operation, startMillis, endMillis, status, value, nodeId. | Write the AppendEntries handler, heartbeat part: update the term, reset the timer, store leaderId. | Write the `LocalCluster` test: 3 nodes elect exactly one leader. | Start `JobStateMachine`: the job model, the states and the `SUBMIT_JOB` apply. Add unit tests. |
-| Sun 20 Dec | **Team call (M1):** run the election test. Stop the leader. Check that a new leader is elected. Fix blockers. | Fix election bugs from the call. | Help Tharusha with failing election tests. | Review the Raft code for storage calls. |
+| Sat 19 Dec | **Team call tonight (M1).** Design the history CSV: clientId, requestId, operation, startMillis, endMillis, status, value, nodeId. | Write the AppendEntries handler, heartbeat part: update the term, reset the timer, store leaderId. | Write the `LocalCluster` test: 3 nodes elect exactly one leader. | Start `JobStateMachine`: the job model, the states and the `SUBMIT_JOB` apply. Add unit tests. |
+| Sun 20 Dec | Fix the blockers from the Saturday call. | Fix election bugs from the call. | Help Tharusha with failing election tests. | Review the Raft code for storage calls. |
 
 ### Week 2 — Replication, state machine, worker flow (Mon 21 Dec – Sun 27 Dec)
 
@@ -248,8 +263,8 @@ Goal: commit entries by majority. Apply jobs. A worker runs a job end to end.
 | Wed 23 Dec | Write a `JobEvent` (Lamport value + log index) for each applied command. Hook it into `ApplyLoop` with Ashen. | Advance `commitIndex`: majority `matchIndex` and entry term = current term. Append `NOOP` after election. | Write the `ClaimJob` gRPC handler on the leader. It proposes `CLAIM_JOB`. Use a fake state machine first. | Write `ApplyLoop`: apply entries from `lastApplied + 1` to `commitIndex` in order. Complete the waiting futures. |
 | Thu 24 Dec | Write `POST /api/v1/jobs` and `GET /api/v1/jobs/{id}` in `scheduler`. Ashen reviews. | Test: replicate 100 entries on a 3-node `LocalCluster`. A lagging follower catches up. | Make the worker run the demo tasks (`hash`, `prime-count`, `flaky`). | Apply `CLAIM_JOB`: fencing token = attempt + 1. `QUEUED` → `RUNNING`. Add tests. |
 | Fri 25 Dec (light) | Read: Lamport clocks versus vector clocks (for viva questions). | Read Raft section 5.4.2. Write notes on why the leader commits only entries from its current term. | Read Raft section 8 (client interaction). | Read Martin Kleppmann, "How to do distributed locking" (fencing tokens). |
-| Sat 26 Dec | Write `scripts/run-local-3.ps1` and `scripts/run-local-3.sh`. They start 3 scheduler processes. Submit jobs with `LoadGenerator`. | Connect `RaftNode` to the Spring scheduler app. Start the gRPC server on `GRPC_PORT`. | Make the worker send `CompleteJob(jobId, token, result)`. Handle the stale-token rejection. | Apply `COMPLETE_JOB` and `FAIL_JOB` with the fencing check. Reject a stale token. |
-| Sun 27 Dec | **Team call (M2 and decision checkpoint, 90 min):** submit → replicate → claim → complete on 3 processes. Stop the leader during writes. Check that no committed job is lost. Apply section 5.1. | Fix replication bugs. | Fix worker flow bugs. | Fix state machine bugs. |
+| Sat 26 Dec | **Team call tonight (M2 and decision checkpoint).** Write `scripts/run-local-3.ps1` and `scripts/run-local-3.sh`. They start 3 scheduler processes. Submit jobs with `LoadGenerator`. | Connect `RaftNode` to the Spring scheduler app. Start the gRPC server on `GRPC_PORT`. | Make the worker send `CompleteJob(jobId, token, result)`. Handle the stale-token rejection. | Apply `COMPLETE_JOB` and `FAIL_JOB` with the fencing check. Reject a stale token. |
+| Sun 27 Dec | Fix the blockers from the Saturday call. Apply the section 5.1 decision. | Fix replication bugs. | Fix worker flow bugs. | Fix state machine bugs. |
 
 ### Week 3 — Durability, recovery, Docker, dashboard start (Mon 28 Dec – Sun 3 Jan)
 
@@ -262,8 +277,8 @@ Goal: full MVP on 5 nodes in Docker.
 | Wed 30 Dec | Write clock skew: `CLOCK_OFFSET_MS` env variable and `POST /admin/faults/clock-offset`. The event log shows wall time and the Lamport value. | Test restarted-follower catch-up (500 entries behind). Measure the catch-up time. | Write the fault scripts in `scripts/fault/`: kill-leader, pause-node, partition, heal (Docker commands). | Write `CANCEL_JOB` and the retry policy (maximum attempts → `FAILED`). |
 | Thu 31 Dec | Write the SSE endpoint `/api/v1/events/stream` (job events and node status). | Write `/api/v1/cluster/status`: role, term, leader, commitIndex, lastApplied, log size. | Test: kill a worker during a job. Check expiry, reassignment and one committed result. | Write the job list API and the job history API (events per job). |
 | Fri 1 Jan (light) | **Team:** run the full Compose stack one time. Each member starts `docs/viva/<name>.md`: one page that explains their mechanism. | — | — | — |
-| Sat 2 Jan | Dashboard (lead): cluster topology with React Flow, node cards and the event timeline. | Fix Compose bugs. Kill the leader 20 times. Record the failover times. | Dashboard: Fault Lab panel. The buttons call the admin fault endpoints. | Test concurrent conflicting requests: 2 workers claim the same job, and one requestId is sent again. |
-| Sun 3 Jan | **Team call (M3):** one-command start of 5 schedulers + 3 workers. Show recovery, fencing and failover. Write the report outline in `docs/report/outline.md`. | Fix bugs. | Fix bugs. | Fix bugs. |
+| Sat 2 Jan | **Team call tonight (M3).** Dashboard (lead): cluster topology with React Flow, node cards and the event timeline. | Fix Compose bugs. Kill the leader 20 times. Record the failover times. | Dashboard: Fault Lab panel. The buttons call the admin fault endpoints. | Test concurrent conflicting requests: 2 workers claim the same job, and one requestId is sent again. |
+| Sun 3 Jan | Write the report outline agreed at the call in `docs/report/outline.md`. Fix bugs. | Fix bugs. | Fix bugs. | Fix bugs. |
 
 ### Week 4 — Evaluate and measure (Mon 4 Jan – Sun 10 Jan)
 
@@ -276,8 +291,8 @@ Goal: measured results for all 5 required scenarios. Dashboard done. Report draf
 | Wed 6 Jan | Show throughput and latency charts in the dashboard (Recharts). | Add Raft metrics: term, election count, leader changes (Micrometer). | Add Prometheus and Grafana to Compose. Make one Grafana dashboard. | Add the commit latency and apply latency metrics. |
 | Thu 7 Jan | Measure the Lamport overhead (with and without metadata). | Fix bugs found in the scenarios. | Repeat scenarios 2 and 4. Fix bugs. | Measure 3-node versus 5-node latency and throughput. |
 | Fri 8 Jan | Write your individual report section: design, algorithm, failure handling, results, limits. | Write your individual report section. | Write your individual report section. | Write your individual report section. |
-| Sat 9 Jan | Polish the dashboard. | Write the group architecture section. | Write the README: one-command start and fault commands. Test them on a teammate's machine. | Write the consistency guarantees and limits section (at-least-once execution, exactly-once committed results). |
-| Sun 10 Jan | **Team call (M4, 90 min):** rehearse the full 15-minute demo. Feature freeze. After this, fix bugs only. | — | — | — |
+| Sat 9 Jan | **Team call tonight (M4 demo rehearsal).** Polish the dashboard. | Write the group architecture section. | Write the README: one-command start and fault commands. Test them on a teammate's machine. | Write the consistency guarantees and limits section (at-least-once execution, exactly-once committed results). |
+| Sun 10 Jan | Feature freeze. Fix bugs from the rehearsal only. | Fix bugs only. | Fix bugs only. | Fix bugs only. |
 
 ### Week 5 — Deliver (Mon 11 Jan – Fri 15 Jan)
 
@@ -331,7 +346,7 @@ Rules:
 | Risk | Sign | Action |
 |---|---|---|
 | Raft is late | M1 or M2 fails | Apply section 5.1. Pair Ashen with Tharusha. |
-| Integration bugs | Sunday checks fail | Fix them before new work. Use `LocalCluster` tests to reproduce them. |
+| Integration bugs | Saturday call checks fail | Fix them before new work. Use `LocalCluster` tests to reproduce them. |
 | Flaky tests | Tests pass and fail at random | Remove `sleep`. Poll with a timeout. Inject `TimeSource`. |
 | A member is unavailable | No daily update for 2 days | The review pair takes the urgent tasks. Tell the team. |
 | Windows/Linux differences | Scripts fail on one OS | Keep both `.ps1` and `.sh` scripts, or run the scripts inside Docker. |
