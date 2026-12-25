@@ -1,4 +1,3 @@
-
 syntax = "proto3";
 
 package continuum.v1;
@@ -7,30 +6,32 @@ option java_multiple_files = true;
 option java_package = "io.continuum.protocol.v1";
 option java_outer_classname = "WorkerProto";
 
+// Common status for worker replies.
+enum ReplyStatus {
+  STATUS_UNSPECIFIED = 0;
+  OK = 1;
+  NOT_LEADER = 2;
+  NO_JOB = 3;
+}
+
 // Worker communication with the scheduler.
 service WorkerService {
-
-  // Worker sends periodic heartbeat messages.
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
-
-  // Worker requests a job from the scheduler.
   rpc ClaimJob(ClaimJobRequest) returns (ClaimJobResponse);
-
-  // Worker reports successful job completion.
   rpc CompleteJob(CompleteJobRequest) returns (CompleteJobResponse);
-
-  // Worker reports job execution failure.
   rpc FailJob(FailJobRequest) returns (FailJobResponse);
 }
 
 // Heartbeat messages
 message HeartbeatRequest {
   string worker_id = 1;
+  repeated string running_job_ids = 2;
 }
 
 message HeartbeatResponse {
-  bool accepted = 1;
-  int64 lease_expiry_millis = 2;
+  ReplyStatus status = 1;
+  string leader_id = 2;
+  string leader_hint = 3;
 }
 
 // Job claim messages
@@ -39,36 +40,35 @@ message ClaimJobRequest {
 }
 
 message ClaimJobResponse {
-  bool assigned = 1;
+  ReplyStatus status = 1;
   string job_id = 2;
-  string job_type = 3;
+  string type = 3;
   string payload = 4;
   int64 fencing_token = 5;
   int64 lease_millis = 6;
+  string leader_hint = 7;
 }
 
 // Job completion messages
 message CompleteJobRequest {
-  string worker_id = 1;
-  string job_id = 2;
-  int64 fencing_token = 3;
-  string result = 4;
+  string job_id = 1;
+  int64 fencing_token = 2;
+  string result = 3;
 }
 
 message CompleteJobResponse {
-  bool accepted = 1;
-  string message = 2;
+  ReplyStatus status = 1;
+  string leader_hint = 2;
 }
 
 // Job failure messages
 message FailJobRequest {
-  string worker_id = 1;
-  string job_id = 2;
-  int64 fencing_token = 3;
-  string reason = 4;
+  string job_id = 1;
+  int64 fencing_token = 2;
+  string reason = 3;
 }
 
 message FailJobResponse {
-  bool accepted = 1;
-  string message = 2;
+  ReplyStatus status = 1;
+  string leader_hint = 2;
 }
