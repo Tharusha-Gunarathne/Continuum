@@ -1,0 +1,22 @@
+syntax = "proto3";
+package continuum.v1;
+
+option java_multiple_files = true;
+option java_package = "io.continuum.protocol.v1";
+option java_outer_classname = "RaftProto";
+
+message RequestVoteRequest{
+  int64 term = 1;
+  int64 last_log_index = 2;
+  int64 last_log_term = 3;
+  string candidate_id = 4;
+}
+
+message RequestVoteResponse{
+  int64 term = 1;
+  bool vote_granted = 2;
+}
+
+service RaftService {
+  rpc RequestVote(RequestVoteRequest) returns (RequestVoteResponse);
+}
