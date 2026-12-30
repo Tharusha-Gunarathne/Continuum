@@ -310,7 +310,7 @@ Goal: submit a complete package on Thursday 14 January.
 
 Status: approved by Tharusha on 25 December, updated on 26 and 29 December. The team must still agree it at the call on Saturday 26 December.
 
-The Consensus work did not start in weeks 0 to 2. This table replaces the Tharusha column from 25 December to 10 January. No work was done on 25 December, so its hours moved to 27, 28 and 29 December. A laptop problem then stopped the work from 27 to 28 December. Those hours moved to 29, 30 and 31 December, so M1 moved by one day. The other milestone dates did not change. Total: 40 hours. The plan for 11 to 14 January does not change.
+The Consensus work did not start in weeks 0 to 2. This table replaces the Tharusha column from 25 December to 10 January. No work was done on 25 December, so its hours moved to 27, 28 and 29 December. A laptop problem then stopped the work from 27 to 28 December. Those hours moved to 29, 30 and 31 December, so M1 moved by one day. The evening block on 29 December was not done, so its work moved to 30 and 31 December. The other milestone dates did not change. Total: 41 hours. The plan for 11 to 14 January does not change.
 
 | Date | Hours | Time | Task |
 |---|---|---|---|
@@ -318,9 +318,9 @@ The Consensus work did not start in weeks 0 to 2. This table replaces the Tharus
 | Sat 26 Dec | 2 | 16:30–18:30 | Draft `raft.proto` (RequestVote, AppendEntries) and `ConsensusModule` |
 | Sun 27 Dec | 1 | Morning | `NodeConfig`, `Peer`, start of `RaftGrpcService` |
 | Mon 28 Dec | 0 | — | No work done (laptop problem) |
-| Tue 29 Dec | 4.5 | 12:00–14:00, 18:30–21:00 | `RaftGrpcService` + `PeerClient`; nodes ping each other (1.5 h). Node roles, term rules, randomized election timer (2 h). Start `RequestVote` handler (1 h) |
-| Wed 30 Dec | 7 | 08:00–12:00, 13:00–16:00 | Finish `RequestVote` handler (0.5 h). Candidate flow, vote counting (1 h). Heartbeats; test: 3 nodes elect one leader, stop it, a new one is elected (3 h). Leader side: `nextIndex`, `matchIndex`, send entries (2.5 h) |
-| Thu 31 Dec | 3.5 | 08:00–11:30 | Finish the leader side (0.5 h). Follower side: log matching, truncate conflicts, append (3 h) |
+| Tue 29 Dec | 2 | 12:00–14:00 | `RaftGrpcService`, `PeerClient` and `RaftServer` written |
+| Wed 30 Dec | 8 | 08:30–12:30, 13:30–17:30 | Startup code; nodes call each other (0.5 h). Node roles, term rules, randomized election timer (2 h). `RequestVote` handler (1.5 h). Candidate flow, vote counting (1 h). Heartbeats; test: 3 nodes elect one leader, stop it, a new one is elected (3 h) |
+| Thu 31 Dec | 6 | 08:00–12:00, 13:00–15:00 | Leader side: `nextIndex`, `matchIndex`, send entries (3 h). Follower side: log matching, truncate conflicts, append (3 h) |
 | Fri 1 Jan | 2 | 10:00–12:00 | Fix election and replication bugs |
 | Sat 2 Jan | 3 | 08:30–11:30 | `commitIndex`, `NOOP`, replicate 100 entries on 3 nodes |
 | Sun 3 Jan | 3 | 08:00–11:00 | Connect `RaftNode` to Spring; `/api/v1/cluster/status` |
