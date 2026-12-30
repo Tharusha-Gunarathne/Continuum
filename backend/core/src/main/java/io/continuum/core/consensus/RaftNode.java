@@ -1,8 +1,6 @@
 package io.continuum.core.consensus;
 
-import io.continuum.protocol.v1.LogEntry;
-import io.continuum.protocol.v1.RequestVoteRequest;
-import io.continuum.protocol.v1.RequestVoteResponse;
+import io.continuum.protocol.v1.*;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.Accessors;
@@ -22,6 +20,7 @@ public class RaftNode {
     private Role role = Role.FOLLOWER;
     private long currentTerm = 0;
     private String votedFor = null;
+    private String leaderId = null;
     private long electionDeadline = 0;
     private final List<LogEntry> log = new ArrayList<>();
     private final Set<String> votesReceived = new HashSet<>();
@@ -31,6 +30,7 @@ public class RaftNode {
             currentTerm=term;
             role=Role.FOLLOWER;
             votedFor=null;
+            leaderId=null;
         }
     }
 
@@ -86,6 +86,7 @@ public class RaftNode {
         votesReceived.clear();
         votesReceived.add(id);
         resetElectionTimer(nowNanos);
+        leaderId=null;
 
         return RequestVoteRequest.newBuilder()
                 .setTerm(currentTerm)
@@ -107,5 +108,21 @@ public class RaftNode {
         if (votesReceived.size() >= clusterSize / 2 + 1) {
             role = Role.LEADER;
         }
+    }
+
+    public AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request, long nowNanos) {
+        observeTerm(request.getTerm());
+
+        boolean fromCurrentLeader = request.getTerm() == currentTerm;
+        if (fromCurrentLeader) {
+            role = Role.FOLLOWER;
+            leaderId = request.getLeaderId();
+            resetElectionTimer(nowNanos);
+        }
+
+        return AppendEntriesResponse.newBuilder()
+                .setTerm(currentTerm)
+                .setSuccess(fromCurrentLeader)
+                .build();
     }
 }

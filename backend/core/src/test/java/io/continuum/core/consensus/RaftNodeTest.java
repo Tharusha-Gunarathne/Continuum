@@ -1,5 +1,6 @@
 package io.continuum.core.consensus;
 
+import io.continuum.protocol.v1.AppendEntriesRequest;
 import io.continuum.protocol.v1.LogEntry;
 import io.continuum.protocol.v1.RequestVoteRequest;
 import io.continuum.protocol.v1.RequestVoteResponse;
@@ -100,5 +101,23 @@ class RaftNodeTest {
 
         assertEquals(Role.FOLLOWER, node.role());
         assertEquals(no.getTerm(), node.currentTerm());
+    }
+
+    private AppendEntriesRequest heartbeat(long term) {
+        return AppendEntriesRequest.newBuilder().setTerm(term).setLeaderId("node-2").build();
+    }
+
+    @Test
+    void heartbeatStopsAnElection() {
+        RaftNode node = new RaftNode("node-1");
+        node.startElection(0);                                     // candidate in term 1
+        long later = TimeUnit.MILLISECONDS.toNanos(1000);
+
+        assertTrue(node.handleAppendEntries(heartbeat(1), later).getSuccess());
+        assertEquals(Role.FOLLOWER, node.role());
+        assertEquals("node-2", node.leaderId());
+        assertFalse(node.electionTimedOut(later));                 // the timer was restarted
+
+        assertFalse(node.handleAppendEntries(heartbeat(0), later).getSuccess());   // an old leader
     }
 }
