@@ -4,21 +4,27 @@ import io.continuum.protocol.v1.LogEntry;
 import io.continuum.protocol.v1.RequestVoteRequest;
 import io.continuum.protocol.v1.RequestVoteResponse;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.experimental.Accessors;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 @Getter
 @Accessors(fluent = true)
+@RequiredArgsConstructor
 public class RaftNode {
+    private final String id;
     private Role role = Role.FOLLOWER;
     private long currentTerm = 0;
     private String votedFor = null;
     private long electionDeadline = 0;
     private final List<LogEntry> log = new ArrayList<>();
+    private final Set<String> votesReceived = new HashSet<>();
 
     public void observeTerm(long term){
         if (term>currentTerm){
@@ -71,5 +77,35 @@ public class RaftNode {
             return request.getLastLogTerm() > lastLogTerm();
         }
         return request.getLastLogIndex() >= lastLogIndex();
+    }
+
+    public RequestVoteRequest startElection(long nowNanos) {
+        role = Role.CANDIDATE;
+        currentTerm += 1;
+        votedFor = id;
+        votesReceived.clear();
+        votesReceived.add(id);
+        resetElectionTimer(nowNanos);
+
+        return RequestVoteRequest.newBuilder()
+                .setTerm(currentTerm)
+                .setCandidateId(id)
+                .setLastLogIndex(lastLogIndex())
+                .setLastLogTerm(lastLogTerm())
+                .build();
+    }
+
+    public void handleVoteResponse(String voterId, RequestVoteResponse response, int clusterSize) {
+        observeTerm(response.getTerm());
+
+        if (role != Role.CANDIDATE || response.getTerm() != currentTerm || !response.getVoteGranted()) {
+            return;
+        }
+
+        votesReceived.add(voterId);
+
+        if (votesReceived.size() >= clusterSize / 2 + 1) {
+            role = Role.LEADER;
+        }
     }
 }

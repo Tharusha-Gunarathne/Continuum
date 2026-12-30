@@ -2,6 +2,7 @@ package io.continuum.core.consensus;
 
 import io.continuum.protocol.v1.LogEntry;
 import io.continuum.protocol.v1.RequestVoteRequest;
+import io.continuum.protocol.v1.RequestVoteResponse;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.TimeUnit;
@@ -11,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RaftNodeTest {
     @Test
     void higherTermIsTakenAndLowerTermIsIgnored() {
-        RaftNode node = new RaftNode();
+        RaftNode node = new RaftNode("node-1");
 
         node.observeTerm(5);
         assertEquals(5, node.currentTerm());
@@ -22,7 +23,7 @@ class RaftNodeTest {
 
     @Test
     void timesOutOnlyAfterTheDeadline() {
-        RaftNode node = new RaftNode();
+        RaftNode node = new RaftNode("node-1");
         node.resetElectionTimer(0);
 
         assertFalse(node.electionTimedOut(TimeUnit.MILLISECONDS.toNanos(100)));
@@ -39,7 +40,7 @@ class RaftNodeTest {
 
     @Test
     void votesForOnlyOneCandidatePerTerm() {
-        RaftNode node = new RaftNode();
+        RaftNode node = new RaftNode("node-1");
 
         assertTrue(askForVote(node, 5, "node-2"));   // first request in term 5
         assertFalse(askForVote(node, 5, "node-3"));   // another candidate, same term
@@ -60,7 +61,7 @@ class RaftNodeTest {
 
     @Test
     void votesOnlyForAnUpToDateLog() {
-        RaftNode node = new RaftNode();
+        RaftNode node = new RaftNode("node-1");
         node.log().add(LogEntry.newBuilder().setIndex(1).setTerm(4).build());
 
         assertFalse(askWithLog(node, 3, 9));   // older last term, longer log
@@ -68,5 +69,36 @@ class RaftNodeTest {
         assertTrue(askWithLog(node, 4, 1));    // same term, same length
         assertTrue(askWithLog(node, 4, 2));    // same term, longer log
         assertTrue(askWithLog(node, 5, 1));    // newer last term
+    }
+
+    private RequestVoteResponse yes(long term) {
+        return RequestVoteResponse.newBuilder().setTerm(term).setVoteGranted(true).build();
+    }
+
+    @Test
+    void becomesLeaderOnlyWithAMajorityOfThisTerm() {
+        RaftNode node = new RaftNode("node-1");
+        node.startElection(0);                              // term 1 fails
+        node.startElection(0);                              // term 2 starts
+
+        node.handleVoteResponse("node-2", yes(1), 5);       // late vote from term 1
+        node.handleVoteResponse("node-3", yes(2), 5);
+        node.handleVoteResponse("node-3", yes(2), 5);       // the same vote again
+        assertEquals(Role.CANDIDATE, node.role());
+
+        node.handleVoteResponse("node-4", yes(2), 5);
+        assertEquals(Role.LEADER, node.role());
+    }
+
+    @Test
+    void candidateStepsDownForAHigherTerm() {
+        RaftNode node = new RaftNode("node-1");
+        node.startElection(0);
+
+        RequestVoteResponse no = RequestVoteResponse.newBuilder().setTerm(7).setVoteGranted(false).build();
+        node.handleVoteResponse("node-2", no, 5);
+
+        assertEquals(Role.FOLLOWER, node.role());
+        assertEquals(no.getTerm(), node.currentTerm());
     }
 }

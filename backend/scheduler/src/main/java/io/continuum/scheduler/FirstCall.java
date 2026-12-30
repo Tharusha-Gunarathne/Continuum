@@ -8,7 +8,7 @@ import java.io.IOException;
 
 public class FirstCall {
     public static void main(String[] args) throws IOException {
-        RaftServer server = new RaftServer(9092, new RaftNode());
+        RaftServer server = new RaftServer(9092, new RaftNode("node-2"));
         server.start();
 
         Peer node2 = new Peer("node-2", "localhost", 9092);
