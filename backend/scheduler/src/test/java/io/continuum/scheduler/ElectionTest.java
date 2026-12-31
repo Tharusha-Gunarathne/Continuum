@@ -68,9 +68,6 @@ class ElectionTest {
         return fail("no single leader within 5 seconds");
     }
 
-    /**
-     * @throws Exception
-     */
     @Test
     void electsANewLeaderWhenTheLeaderStops() throws Exception {
         for (Peer peer : cluster) {

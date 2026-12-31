@@ -22,6 +22,9 @@ public class RaftNode {
     private final List<LogEntry> log = new ArrayList<>();
     private final Set<String> votesReceived = new HashSet<>();
 
+    private final Map<String, Long> nextIndex = new HashMap<>();
+    private final Map<String, Long> matchIndex = new HashMap<>();
+
     public synchronized void observeTerm(long term){
         if (term>currentTerm){
             currentTerm=term;
@@ -105,6 +108,8 @@ public class RaftNode {
         if (votesReceived.size() >= clusterSize / 2 + 1) {
             role = Role.LEADER;
             leaderId = id;
+            nextIndex.clear();
+            matchIndex.clear();
         }
     }
 
@@ -124,11 +129,38 @@ public class RaftNode {
                 .build();
     }
 
-    public synchronized Optional<AppendEntriesRequest> createHeartbeat() {
+    public synchronized Optional<AppendEntriesRequest> createAppendEntries(String peerId){
         if (role != Role.LEADER) return Optional.empty();
+        long index = nextIndexFor(peerId);
+        long prevIndex = index-1;
+
         return Optional.of(AppendEntriesRequest.newBuilder()
                 .setTerm(currentTerm)
                 .setLeaderId(id)
+                .setPrevLogIndex(prevIndex)
+                .setPrevLogTerm(termAt(prevIndex))
+                .addAllEntries(log().subList((int) index-1,log.size()))
                 .build());
+    }
+
+    private long nextIndexFor(String peerId) {
+        return nextIndex.computeIfAbsent(peerId, key -> lastLogIndex()+1);
+    }
+
+    private long termAt(long index){
+        if(index==0) return 0;
+        return log.get((int) index - 1).getTerm();
+    }
+
+    public synchronized void handleAppendEntriesResponse(String peerId, AppendEntriesRequest request, AppendEntriesResponse response){
+        observeTerm(response.getTerm());
+
+        if (role != Role.LEADER || response.getTerm() < currentTerm || !response.getSuccess()) {
+            return;
+        }
+
+        long index = request.getPrevLogIndex() + request.getEntriesCount();
+        matchIndex.put(peerId, index);
+        nextIndex.put(peerId, index+1);
     }
 }

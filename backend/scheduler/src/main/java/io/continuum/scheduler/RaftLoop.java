@@ -18,10 +18,13 @@ public class RaftLoop {
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
 
     void sendHeartbeats() {
-        node.createHeartbeat().ifPresent(heartbeat -> {
-            for (PeerClient peer : peers.values()) {
-                calls.submit(() -> node.observeTerm(peer.appendEntries(heartbeat).getTerm()));
-            }
+        peers.forEach((peerId, peer) -> {
+                node.createAppendEntries(peerId).ifPresent(request -> {
+                    calls.submit(() -> {
+                        node.handleAppendEntriesResponse(peerId, request, peer.appendEntries(request));
+
+                    });
+                });
         });
     }
 
