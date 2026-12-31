@@ -155,12 +155,14 @@ public class RaftNode {
     public synchronized void handleAppendEntriesResponse(String peerId, AppendEntriesRequest request, AppendEntriesResponse response){
         observeTerm(response.getTerm());
 
-        if (role != Role.LEADER || response.getTerm() < currentTerm || !response.getSuccess()) {
-            return;
+        if (role != Role.LEADER || response.getTerm() < currentTerm) return;
+        
+        if(response.getSuccess()){
+            long index = request.getPrevLogIndex() + request.getEntriesCount();
+            matchIndex.put(peerId, index);
+            nextIndex.put(peerId, index+1);
+        }else{
+            nextIndex.put(peerId, request.getPrevLogIndex());
         }
-
-        long index = request.getPrevLogIndex() + request.getEntriesCount();
-        matchIndex.put(peerId, index);
-        nextIndex.put(peerId, index+1);
     }
 }
