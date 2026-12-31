@@ -125,9 +125,7 @@ public class RaftNode {
     }
 
     public synchronized Optional<AppendEntriesRequest> createHeartbeat() {
-        if (role != Role.LEADER) {
-            return Optional.empty();
-        }
+        if (role != Role.LEADER) return Optional.empty();
         return Optional.of(AppendEntriesRequest.newBuilder()
                 .setTerm(currentTerm)
                 .setLeaderId(id)

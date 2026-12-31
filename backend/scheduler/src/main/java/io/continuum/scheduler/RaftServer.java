@@ -20,4 +20,8 @@ public class RaftServer {
     public void start() throws IOException {
         server.start();
     }
+
+    public void stop() {
+        server.shutdownNow();
+    }
 }
