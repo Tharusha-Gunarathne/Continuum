@@ -25,7 +25,7 @@ public class RaftNode {
     private final List<LogEntry> log = new ArrayList<>();
     private final Set<String> votesReceived = new HashSet<>();
 
-    public void observeTerm(long term){
+    public synchronized void observeTerm(long term){
         if (term>currentTerm){
             currentTerm=term;
             role=Role.FOLLOWER;
@@ -34,16 +34,16 @@ public class RaftNode {
         }
     }
 
-    public void resetElectionTimer(long nowNanos) {
+    public synchronized void resetElectionTimer(long nowNanos) {
         long timeoutMillis = ThreadLocalRandom.current().nextLong(150, 301);
         electionDeadline = nowNanos + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
     }
 
-    public boolean electionTimedOut(long nowNanos) {
+    public synchronized boolean electionTimedOut(long nowNanos) {
         return role != Role.LEADER && nowNanos - electionDeadline >= 0;
     }
 
-    public RequestVoteResponse handleRequestVote(RequestVoteRequest request, long nowNanos) {
+    public synchronized RequestVoteResponse handleRequestVote(RequestVoteRequest request, long nowNanos) {
         observeTerm(request.getTerm());
 
         boolean sameTerm = request.getTerm() == currentTerm;
@@ -61,11 +61,11 @@ public class RaftNode {
                 .build();
     }
 
-    public long lastLogIndex() {
+    public synchronized long lastLogIndex() {
         return log.size();
     }
 
-    public long lastLogTerm() {
+    public synchronized long lastLogTerm() {
         if (log.isEmpty()) {
             return 0;
         }
@@ -79,7 +79,7 @@ public class RaftNode {
         return request.getLastLogIndex() >= lastLogIndex();
     }
 
-    public RequestVoteRequest startElection(long nowNanos) {
+    public synchronized RequestVoteRequest startElection(long nowNanos) {
         role = Role.CANDIDATE;
         currentTerm += 1;
         votedFor = id;
@@ -96,7 +96,7 @@ public class RaftNode {
                 .build();
     }
 
-    public void handleVoteResponse(String voterId, RequestVoteResponse response, int clusterSize) {
+    public synchronized void handleVoteResponse(String voterId, RequestVoteResponse response, int clusterSize) {
         observeTerm(response.getTerm());
 
         if (role != Role.CANDIDATE || response.getTerm() != currentTerm || !response.getVoteGranted()) {
@@ -110,7 +110,7 @@ public class RaftNode {
         }
     }
 
-    public AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request, long nowNanos) {
+    public synchronized AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request, long nowNanos) {
         observeTerm(request.getTerm());
 
         boolean fromCurrentLeader = request.getTerm() == currentTerm;

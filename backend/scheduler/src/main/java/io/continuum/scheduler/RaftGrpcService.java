@@ -1,9 +1,7 @@
 package io.continuum.scheduler;
 
 import io.continuum.core.consensus.RaftNode;
-import io.continuum.protocol.v1.RaftServiceGrpc;
-import io.continuum.protocol.v1.RequestVoteRequest;
-import io.continuum.protocol.v1.RequestVoteResponse;
+import io.continuum.protocol.v1.*;
 import io.grpc.stub.StreamObserver;
 import lombok.RequiredArgsConstructor;
 
@@ -17,6 +15,12 @@ public class RaftGrpcService extends RaftServiceGrpc.RaftServiceImplBase{
                 request,
                 System.nanoTime()
         ));
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void appendEntries(AppendEntriesRequest request, StreamObserver<AppendEntriesResponse> responseObserver) {
+        responseObserver.onNext(node.handleAppendEntries(request, System.nanoTime()));
         responseObserver.onCompleted();
     }
 }
