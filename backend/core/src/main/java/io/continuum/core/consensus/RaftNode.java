@@ -5,10 +5,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.Accessors;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
@@ -107,6 +104,7 @@ public class RaftNode {
 
         if (votesReceived.size() >= clusterSize / 2 + 1) {
             role = Role.LEADER;
+            leaderId = id;
         }
     }
 
@@ -124,5 +122,15 @@ public class RaftNode {
                 .setTerm(currentTerm)
                 .setSuccess(fromCurrentLeader)
                 .build();
+    }
+
+    public synchronized Optional<AppendEntriesRequest> createHeartbeat() {
+        if (role != Role.LEADER) {
+            return Optional.empty();
+        }
+        return Optional.of(AppendEntriesRequest.newBuilder()
+                .setTerm(currentTerm)
+                .setLeaderId(id)
+                .build());
     }
 }
