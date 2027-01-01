@@ -1,0 +1,75 @@
+package io.continuum.core.replication;
+
+import io.continuum.core.replication.ApplyResult.Status;
+import io.continuum.protocol.v1.Command;
+import io.continuum.protocol.v1.Noop;
+import io.continuum.protocol.v1.SubmitJob;
+import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class JobStateMachineTest {
+
+    private final JobStateMachine machine = new JobStateMachine();
+
+    private ApplyResult apply(Command command) {
+        return machine.apply(machine.lastApplied() + 1, command);
+    }
+
+    private ApplyResult submit(String requestId, String jobId, String payload) {
+        return apply(Command.newBuilder()
+                .setSubmitJob(SubmitJob.newBuilder()
+                        .setRequestId(requestId)
+                        .setJobId(jobId)
+                        .setType("hash")
+                        .setPayload(payload)
+                        .setSubmittedAtMillis(1_000))
+                .build());
+    }
+
+    private Job job(String jobId) {
+        return machine.job(jobId).orElseThrow();
+    }
+
+    @Test
+    void submittedJobIsQueued() {
+        assertEquals(new ApplyResult(Status.OK, "job-1", 0), submit("request-1", "job-1", "hello"));
+
+        assertEquals("hash", job("job-1").type());
+        assertEquals("hello", job("job-1").payload());
+        assertEquals(1_000, job("job-1").submittedAtMillis());
+        assertEquals(JobState.QUEUED, job("job-1").state());
+        assertEquals(0, job("job-1").attempt());
+    }
+
+    @Test
+    void existingJobIsNotReplaced() {
+        submit("request-1", "job-1", "first");
+        assertEquals(Status.INVALID_STATE, submit("request-2", "job-1", "second").status());
+        assertEquals("first", job("job-1").payload());
+    }
+
+    @Test
+    void unknownJobIsEmpty() {
+        assertEquals(Optional.empty(), machine.job("job-1"));
+    }
+
+    @Test
+    void entriesMustBeAppliedInOrder() {
+        Command noop = Command.newBuilder().setNoop(Noop.getDefaultInstance()).build();
+        machine.apply(1, noop);
+
+        assertThrows(IllegalArgumentException.class, () -> machine.apply(1, noop));
+        assertThrows(IllegalArgumentException.class, () -> machine.apply(3, noop));
+        assertEquals(1, machine.lastApplied());
+    }
+
+    @Test
+    void emptyCommandIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> apply(Command.getDefaultInstance()));
+        assertEquals(0, machine.lastApplied());
+    }
+}
