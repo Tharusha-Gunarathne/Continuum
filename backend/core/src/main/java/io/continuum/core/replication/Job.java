@@ -35,4 +35,14 @@ public record Job(
         return new Job(jobId, requestId, type, payload, submittedAtMillis,
                 JobState.QUEUED, attempt, "", 0, "", reason);
     }
+
+    Job failed(String reason) {
+        return new Job(jobId, requestId, type, payload, submittedAtMillis,
+                JobState.FAILED, attempt, workerId, 0, "", reason);
+    }
+
+    Job cancelled() {
+        return new Job(jobId, requestId, type, payload, submittedAtMillis,
+                JobState.CANCELLED, attempt, workerId, 0, "", failureReason);
+    }
 }

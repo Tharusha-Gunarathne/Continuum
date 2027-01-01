@@ -1,6 +1,7 @@
 package io.continuum.core.replication;
 
 import io.continuum.core.replication.ApplyResult.Status;
+import io.continuum.protocol.v1.CancelJob;
 import io.continuum.protocol.v1.ClaimJob;
 import io.continuum.protocol.v1.Command;
 import io.continuum.protocol.v1.CompleteJob;
@@ -14,6 +15,9 @@ import java.util.function.UnaryOperator;
 
 /** The durable job state of one node. After a restart it continues from the last applied entry. */
 public final class JobStateMachine implements StateMachine, AutoCloseable {
+
+    /** A constant, because every node must make the same decision for the same log entry. */
+    static final int MAX_ATTEMPTS = 3;
 
     private final JobStore store;
     // Changes only after the entry is saved.
@@ -53,6 +57,7 @@ public final class JobStateMachine implements StateMachine, AutoCloseable {
             case COMPLETE_JOB -> complete(command.getCompleteJob());
             case FAIL_JOB -> fail(command.getFailJob());
             case EXPIRE_CLAIM -> expire(command.getExpireClaim());
+            case CANCEL_JOB -> cancel(command.getCancelJob());
             default -> throw new IllegalArgumentException("unsupported command " + command.getKindCase());
         };
         store.save(index, outcome.job());
@@ -104,11 +109,26 @@ public final class JobStateMachine implements StateMachine, AutoCloseable {
     }
 
     private Outcome fail(FailJob fail) {
-        return endClaim(fail.getJobId(), fail.getFencingToken(), job -> job.requeued(fail.getReason()));
+        return endClaim(fail.getJobId(), fail.getFencingToken(), job ->
+                job.attempt() < MAX_ATTEMPTS ? job.requeued(fail.getReason()) : job.failed(fail.getReason()));
     }
 
     private Outcome expire(ExpireClaim expire) {
         return endClaim(expire.getJobId(), expire.getFencingToken(), job -> job.requeued("lease expired"));
+    }
+
+    private Outcome cancel(CancelJob cancel) {
+        Optional<Job> found = store.byJobId(cancel.getJobId());
+        if (found.isEmpty()) {
+            return Outcome.withoutJob(Status.JOB_NOT_FOUND, cancel.getJobId());
+        }
+        Job job = found.get();
+        return switch (job.state()) {
+            case QUEUED, RUNNING -> Outcome.of(Status.OK, job.cancelled());
+            // The client sends the cancel again if the first reply was lost.
+            case CANCELLED -> Outcome.of(Status.OK, job);
+            case COMPLETED, FAILED -> Outcome.of(Status.INVALID_STATE, job);
+        };
     }
 
     private Outcome endClaim(String jobId, long token, UnaryOperator<Job> change) {
