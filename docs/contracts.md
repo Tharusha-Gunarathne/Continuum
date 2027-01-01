@@ -1,110 +1,78 @@
 # Admin Fault Injection API Contracts
 
-## Overview
+These test endpoints manage the set of scheduler peers blocked by the local node's outgoing gRPC filter. Each request affects only the scheduler that receives it. To create a two-way partition, block the opposite group on every affected scheduler. Heal each affected scheduler after the test.
 
-These endpoints allow administrators to simulate failures in the Continuum distributed system for fault-tolerance testing.
+## Configuration
 
-All fault injection endpoints must only be available when:
+Keep fault injection disabled by default. Enable it only in a test or demo environment. The controller registers its routes when `continuum.faults.enabled=true`. The scheduler should map the team's `FAULTS_ENABLED` environment variable to that property in `application.yml`.
 
-`FAULTS_ENABLED=true`
-
----
-
-## 1. Network Partition
-
-**Endpoint:** `POST /admin/faults/partition`
-
-**Purpose:** Simulates network partitioning by blocking communication between selected nodes.
-
-**Request Body:**
-
-```json
-{
-  "blockedPeers": ["worker-2", "worker-3"]
-}
+```yaml
+continuum:
+  faults:
+    enabled: ${FAULTS_ENABLED:false}
 ```
 
-**Expected Response:**
+If the property is false or absent, Spring does not register the controller. Requests normally return HTTP 404 unless another route or security rule handles them.
 
-- HTTP 200 OK when partition is applied.
-- HTTP 400 Bad Request for invalid peer information.
-- HTTP 403 Forbidden when fault injection is disabled.
+## 1. Block outgoing calls to peers
 
-## 2. Heal Network Partition
+`POST /admin/faults/partition`
 
-**Endpoint:** `POST /admin/faults/heal`
+Send a JSON object containing the scheduler peer IDs to block. Each request replaces the previous set. For this example, the target is scheduler `node-1` on port 8081. Substitute your scheduler's port and configured peer IDs if they differ.
 
-**Purpose:** Restores communication between previously blocked nodes.
-
-**Request Body:**
+**Request body**
 
 ```json
-{
-  "blockedPeers": ["worker-2", "worker-3"]
-}
+{"blockedPeers":["node-2","node-3"]}
 ```
 
-**Expected Response:**
+**PowerShell**
 
-- HTTP 200 OK when communication is restored.
-- HTTP 403 Forbidden when fault injection is disabled.
+```powershell
+'{"blockedPeers":["node-2","node-3"]}' | curl.exe -i -X POST "http://localhost:8081/admin/faults/partition" -H "Content-Type: application/json" --data-binary "@-"
+```
 
-## 3. Clock Offset
+**Success** — HTTP 200 OK with an empty body. The local filter now blocks `node-2` and `node-3`. This response confirms the filter update. Verify network isolation separately with the running cluster.
 
-**Endpoint:** `POST /admin/faults/clock-offset`
+## 2. List blocked peers
 
-**Purpose:** Simulates clock differences between distributed nodes.
+`GET /admin/faults`
 
-**Request Body:**
+No request body is required.
+
+**PowerShell**
+
+```powershell
+curl.exe -i "http://localhost:8081/admin/faults"
+```
+
+**Success** — HTTP 200 OK with a JSON array of peer IDs. The order may vary. After the partition example, a valid response is
 
 ```json
-{
-  "nodeId": "worker-2",
-  "offsetMs": 5000
-}
+["node-2","node-3"]
 ```
 
-**Expected Response:**
+## 3. Heal the local partition
 
-- HTTP 200 OK when clock offset is applied.
-- HTTP 400 Bad Request for invalid values.
-- HTTP 403 Forbidden when fault injection is disabled.
+`POST /admin/faults/heal`
 
-## 4. Pause Node
+Send the request without a body. The scheduler clears all peers from its local block list.
 
-**Endpoint:** `POST /admin/faults/pause`
+**PowerShell**
 
-**Purpose:** Temporarily pauses a selected node to simulate an unavailable node.
-
-**Request Body:**
-
-```json
-{
-  "nodeId": "worker-2",
-  "durationMs": 10000
-}
+```powershell
+curl.exe -i -X POST "http://localhost:8081/admin/faults/heal"
 ```
 
-**Expected Response:**
+**Success** — HTTP 200 OK with an empty body. Repeat the GET request to confirm the result is `[]`.
 
-- HTTP 200 OK when pause is initiated.
-- HTTP 400 Bad Request for invalid values.
-- HTTP 403 Forbidden when fault injection is disabled.
+## Other fault operations
 
----
+Clock offset and node pause are outside the three routes described above. The planned routes are `POST /admin/faults/clock-offset` and `POST /admin/faults/pause`. Like the routes above, each call goes directly to the scheduler that it affects, so no `nodeId` field is needed. Confirm their payloads and responses with the relevant implementations before using them in a demo.
 
-## Security and Safety
+## Safety and testing
 
-- Fault injection endpoints must be disabled by default.
-- Only authorized administrators should access these endpoints.
-- All fault injection operations should be logged.
-- Fault injection must not be enabled in production environments.
-
-## Testing
-
-The endpoints should be tested for:
-
-- Successful fault injection.
-- Invalid request parameters.
-- Behaviour when `FAULTS_ENABLED=false`.
-- Recovery after faults are removed.
+- Restrict access to authorized testers, log fault operations and keep fault injection disabled in production.
+- Run the three examples in order and repeat GET after healing. Inspect the blocked set before and after healing.
+- Test with fault injection disabled and confirm that the routes are unavailable.
+- Check malformed requests and unknown peer IDs separately. The controller does not validate IDs against cluster membership.
