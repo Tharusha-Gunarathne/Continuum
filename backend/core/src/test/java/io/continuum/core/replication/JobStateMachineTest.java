@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -257,6 +258,38 @@ class JobStateMachineTest {
         assertEquals(Status.INVALID_STATE, cancel("job-1").status());
         assertEquals("done", job("job-1").result());
         assertEquals(Status.JOB_NOT_FOUND, cancel("job-2").status());
+    }
+
+    @Test
+    void newestJobsComeFirst() {
+        submit("request-1", "job-1", "hello");
+        submit("request-2", "job-2", "hello");
+        submit("request-3", "job-3", "hello");
+        claim("job-1", "worker-1");
+
+        assertEquals(List.of("job-3", "job-2"), machine.newestJobs(2).stream().map(Job::jobId).toList());
+        assertEquals(3, machine.newestJobs(10).size());
+    }
+
+    @Test
+    void historyShowsAcceptedAndRejectedCommands() {
+        submit("request-1", "job-1", "hello");
+        submit("request-2", "job-2", "hello");
+        claim("job-1", "worker-1");
+        expire("job-1", 1);
+        claim("job-1", "worker-2");
+        complete("job-1", 1, "late");
+        complete("job-1", 2, "good");
+
+        assertEquals(List.of(
+                new JobHistoryEntry(1, "SUBMIT_JOB", Status.OK, JobState.QUEUED, 0, ""),
+                new JobHistoryEntry(3, "CLAIM_JOB", Status.OK, JobState.RUNNING, 1, "worker-1"),
+                new JobHistoryEntry(4, "EXPIRE_CLAIM", Status.OK, JobState.QUEUED, 1, ""),
+                new JobHistoryEntry(5, "CLAIM_JOB", Status.OK, JobState.RUNNING, 2, "worker-2"),
+                new JobHistoryEntry(6, "COMPLETE_JOB", Status.STALE_TOKEN, JobState.RUNNING, 2, "worker-2"),
+                new JobHistoryEntry(7, "COMPLETE_JOB", Status.OK, JobState.COMPLETED, 2, "worker-2")),
+                machine.history("job-1"));
+        assertEquals(List.of(), machine.history("job-9"));
     }
 
     @Test

@@ -5,6 +5,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /** The durable job state. {@link JobStateMachine} is the only user, and its lock protects the connection. */
@@ -30,7 +32,17 @@ final class JobStore implements AutoCloseable {
                 CREATE TABLE IF NOT EXISTS applied (
                     id         INTEGER PRIMARY KEY CHECK (id = 1),
                     last_index INTEGER NOT NULL
+                )""", """
+                CREATE TABLE IF NOT EXISTS job_history (
+                    log_index INTEGER PRIMARY KEY,
+                    job_id    TEXT    NOT NULL,
+                    command   TEXT    NOT NULL,
+                    status    TEXT    NOT NULL,
+                    state     TEXT    NOT NULL,
+                    attempt   INTEGER NOT NULL,
+                    worker_id TEXT    NOT NULL
                 )""",
+                "CREATE INDEX IF NOT EXISTS job_history_by_job ON job_history (job_id, log_index)",
                 "INSERT OR IGNORE INTO applied (id, last_index) VALUES (1, 0)");
     }
 
@@ -63,16 +75,57 @@ final class JobStore implements AutoCloseable {
         }
     }
 
+    /** The newest jobs first. */
+    List<Job> newestJobs(int limit) {
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT * FROM jobs ORDER BY rowid DESC LIMIT ?")) {
+            select.setInt(1, limit);
+            try (ResultSet row = select.executeQuery()) {
+                List<Job> jobs = new ArrayList<>();
+                while (row.next()) {
+                    jobs.add(readJob(row));
+                }
+                return jobs;
+            }
+        } catch (SQLException e) {
+            throw new StorageException("cannot read the job list", e);
+        }
+    }
+
+    /** The oldest command first. */
+    List<JobHistoryEntry> history(String jobId) {
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT * FROM job_history WHERE job_id = ? ORDER BY log_index")) {
+            select.setString(1, jobId);
+            try (ResultSet row = select.executeQuery()) {
+                List<JobHistoryEntry> history = new ArrayList<>();
+                while (row.next()) {
+                    history.add(new JobHistoryEntry(
+                            row.getLong("log_index"),
+                            row.getString("command"),
+                            ApplyResult.Status.valueOf(row.getString("status")),
+                            JobState.valueOf(row.getString("state")),
+                            row.getLong("attempt"),
+                            row.getString("worker_id")));
+                }
+                return history;
+            }
+        } catch (SQLException e) {
+            throw new StorageException("cannot read the history of job " + jobId, e);
+        }
+    }
+
     /**
-     * Saves the job and the applied index in one transaction. After a crash, both are saved or both are missing,
-     * so the node never applies an entry two times and never skips one.
+     * Saves the job, its history entry and the applied index in one transaction. After a crash, all
+     * are saved or all are missing, so the node never applies an entry two times and never skips one.
      */
-    void save(long index, Optional<Job> job) {
+    void save(long index, String command, ApplyResult.Status status, Optional<Job> job) {
         try {
             connection.setAutoCommit(false);
             try {
                 if (job.isPresent()) {
                     saveJob(job.get());
+                    saveHistory(index, command, status, job.get());
                 }
                 saveLastApplied(index);
                 connection.commit();
@@ -111,6 +164,21 @@ final class JobStore implements AutoCloseable {
             upsert.setString(10, job.result());
             upsert.setString(11, job.failureReason());
             upsert.executeUpdate();
+        }
+    }
+
+    private void saveHistory(long index, String command, ApplyResult.Status status, Job job) throws SQLException {
+        try (PreparedStatement insert = connection.prepareStatement("""
+                INSERT INTO job_history (log_index, job_id, command, status, state, attempt, worker_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""")) {
+            insert.setLong(1, index);
+            insert.setString(2, job.jobId());
+            insert.setString(3, command);
+            insert.setString(4, status.name());
+            insert.setString(5, job.state().name());
+            insert.setLong(6, job.attempt());
+            insert.setString(7, job.workerId());
+            insert.executeUpdate();
         }
     }
 

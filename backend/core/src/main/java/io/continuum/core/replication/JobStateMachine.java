@@ -10,6 +10,7 @@ import io.continuum.protocol.v1.FailJob;
 import io.continuum.protocol.v1.SubmitJob;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 
@@ -60,7 +61,7 @@ public final class JobStateMachine implements StateMachine, AutoCloseable {
             case CANCEL_JOB -> cancel(command.getCancelJob());
             default -> throw new IllegalArgumentException("unsupported command " + command.getKindCase());
         };
-        store.save(index, outcome.job());
+        store.save(index, command.getKindCase().name(), outcome.result().status(), outcome.job());
         lastApplied = index;
         return outcome.result();
     }
@@ -72,6 +73,15 @@ public final class JobStateMachine implements StateMachine, AutoCloseable {
 
     public synchronized Optional<Job> job(String jobId) {
         return store.byJobId(jobId);
+    }
+
+    public synchronized List<Job> newestJobs(int limit) {
+        return store.newestJobs(limit);
+    }
+
+    /** The commands that used the job, in log order. */
+    public synchronized List<JobHistoryEntry> history(String jobId) {
+        return store.history(jobId);
     }
 
     private Outcome submit(SubmitJob submit) {
