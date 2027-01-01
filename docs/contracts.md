@@ -86,6 +86,5 @@ A lease is a worker's time-limited right to run one job.
 3. The leader renews a lease only if the job is RUNNING and both the worker ID and the fencing token match.
 4. Renewal is soft state on the leader. It does not go through Raft.
 5. The leader measures the lease with monotonic time, so a change of the wall clock does not expire it.
-6. When a lease ends, the leader proposes EXPIRE_CLAIM(job_id, fencing_token, now_millis). Only this goes through Raft.
-7. A new leader gives each RUNNING job one new full lease, because it does not know the old renewals.
-8. A result with an old fencing token is rejected with STALE_TOKEN.
+6. When a lease ends, the leader proposes EXPIRE_CLAIM(job_id, fencing_token, now_millis). Only this goes through Raft. The state machine counts the expired leases of each job. At the 5th expiry the job becomes FAILED, otherwise it becomes QUEUED again. This limit is separate from the limit of 3 failures.
+7. A new leader reads all RUNNING jobs with runningJobs() and gives each one new full lease, because it does not know the old renewals.
