@@ -1,6 +1,7 @@
 package io.continuum.core.replication;
 
 import io.continuum.core.replication.ApplyResult.Status;
+import io.continuum.protocol.v1.ClaimJob;
 import io.continuum.protocol.v1.Command;
 import io.continuum.protocol.v1.SubmitJob;
 
@@ -22,6 +23,7 @@ public final class JobStateMachine implements StateMachine {
         ApplyResult result = switch (command.getKindCase()) {
             case NOOP, READ_BARRIER -> new ApplyResult(Status.OK, "", 0);
             case SUBMIT_JOB -> submit(command.getSubmitJob());
+            case CLAIM_JOB -> claim(command.getClaimJob());
             default -> throw new IllegalArgumentException("unsupported command " + command.getKindCase());
         };
         lastApplied = index;
@@ -52,5 +54,22 @@ public final class JobStateMachine implements StateMachine {
         jobs.put(jobId, Job.queued(submit));
         jobIdByRequestId.put(submit.getRequestId(), jobId);
         return new ApplyResult(Status.OK, jobId, 0);
+    }
+
+    private ApplyResult claim(ClaimJob claim) {
+        Job job = jobs.get(claim.getJobId());
+        if (job == null) {
+            return new ApplyResult(Status.JOB_NOT_FOUND, claim.getJobId(), 0);
+        }
+        if (job.state() != JobState.QUEUED) {
+            return result(Status.INVALID_STATE, job);
+        }
+        Job claimed = job.claimedBy(claim.getWorkerId(), claim.getLeaseMillis());
+        jobs.put(job.jobId(), claimed);
+        return result(Status.OK, claimed);
+    }
+
+    private static ApplyResult result(Status status, Job job) {
+        return new ApplyResult(status, job.jobId(), job.state() == JobState.RUNNING ? job.attempt() : 0);
     }
 }

@@ -1,6 +1,7 @@
 package io.continuum.core.replication;
 
 import io.continuum.core.replication.ApplyResult.Status;
+import io.continuum.protocol.v1.ClaimJob;
 import io.continuum.protocol.v1.Command;
 import io.continuum.protocol.v1.Noop;
 import io.continuum.protocol.v1.SubmitJob;
@@ -27,6 +28,12 @@ class JobStateMachineTest {
                         .setType("hash")
                         .setPayload(payload)
                         .setSubmittedAtMillis(1_000))
+                .build());
+    }
+
+    private ApplyResult claim(String jobId, String workerId) {
+        return apply(Command.newBuilder()
+                .setClaimJob(ClaimJob.newBuilder().setJobId(jobId).setWorkerId(workerId).setLeaseMillis(5_000))
                 .build());
     }
 
@@ -67,6 +74,31 @@ class JobStateMachineTest {
         assertEquals(Status.REQUEST_ID_CONFLICT, submit("request-1", "job-2", "other").status());
         assertEquals("hello", job("job-1").payload());
         assertEquals(Optional.empty(), machine.job("job-2"));
+    }
+
+    @Test
+    void claimStartsTheJobWithTokenOne() {
+        submit("request-1", "job-1", "hello");
+
+        assertEquals(new ApplyResult(Status.OK, "job-1", 1), claim("job-1", "worker-1"));
+        assertEquals(JobState.RUNNING, job("job-1").state());
+        assertEquals("worker-1", job("job-1").workerId());
+        assertEquals(5_000, job("job-1").leaseMillis());
+    }
+
+    @Test
+    void onlyOneWorkerCanClaimAJob() {
+        submit("request-1", "job-1", "hello");
+        claim("job-1", "worker-1");
+
+        assertEquals(Status.INVALID_STATE, claim("job-1", "worker-2").status());
+        assertEquals("worker-1", job("job-1").workerId());
+        assertEquals(1, job("job-1").attempt());
+    }
+
+    @Test
+    void unknownJobCannotBeClaimed() {
+        assertEquals(Status.JOB_NOT_FOUND, claim("job-1", "worker-1").status());
     }
 
     @Test
