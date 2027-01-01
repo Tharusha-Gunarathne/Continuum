@@ -313,6 +313,24 @@ class JobStateMachineTest {
     }
 
     @Test
+    void oldestQueuedSkipsJobsThatAreNotQueued() {
+        assertEquals(Optional.empty(), machine.oldestQueued());
+        submit("request-1", "job-1", "hello");
+        submit("request-2", "job-2", "hello");
+        assertEquals("job-1", machine.oldestQueued().orElseThrow().jobId());
+
+        claim("job-1", "worker-1");
+        assertEquals("job-2", machine.oldestQueued().orElseThrow().jobId());
+
+        expire("job-1", 1);
+        assertEquals("job-1", machine.oldestQueued().orElseThrow().jobId());
+
+        cancel("job-1");
+        cancel("job-2");
+        assertEquals(Optional.empty(), machine.oldestQueued());
+    }
+
+    @Test
     void historyShowsAcceptedAndRejectedCommands() {
         submit("request-1", "job-1", "hello");
         submit("request-2", "job-2", "hello");

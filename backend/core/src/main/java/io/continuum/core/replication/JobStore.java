@@ -45,6 +45,7 @@ final class JobStore implements AutoCloseable {
                     worker_id TEXT    NOT NULL
                 )""",
                 "CREATE INDEX IF NOT EXISTS job_history_by_job ON job_history (job_id, log_index)",
+                "CREATE INDEX IF NOT EXISTS jobs_by_state ON jobs (state)",
                 "INSERT OR IGNORE INTO applied (id, last_index) VALUES (1, 0)");
     }
 
@@ -66,14 +67,18 @@ final class JobStore implements AutoCloseable {
         return findJob("SELECT * FROM jobs WHERE request_id = ?", requestId);
     }
 
-    private Optional<Job> findJob(String sql, String id) {
+    Optional<Job> oldestQueued() {
+        return findJob("SELECT * FROM jobs WHERE state = ? ORDER BY rowid LIMIT 1", JobState.QUEUED.name());
+    }
+
+    private Optional<Job> findJob(String sql, String value) {
         try (PreparedStatement select = connection.prepareStatement(sql)) {
-            select.setString(1, id);
+            select.setString(1, value);
             try (ResultSet row = select.executeQuery()) {
                 return row.next() ? Optional.of(readJob(row)) : Optional.empty();
             }
         } catch (SQLException e) {
-            throw new StorageException("cannot read job " + id, e);
+            throw new StorageException("cannot read job with " + value, e);
         }
     }
 

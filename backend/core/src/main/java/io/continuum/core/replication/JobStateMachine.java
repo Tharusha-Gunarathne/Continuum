@@ -80,6 +80,11 @@ public final class JobStateMachine implements StateMachine, AutoCloseable {
         return store.newestJobs(limit);
     }
 
+    /** The queued job that was submitted first. */
+    public synchronized Optional<Job> oldestQueued() {
+        return store.oldestQueued();
+    }
+
     /** The commands that used the job, in log order. */
     public synchronized List<JobHistoryEntry> history(String jobId) {
         return store.history(jobId);
