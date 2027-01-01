@@ -11,15 +11,27 @@ public record Job(
         JobState state,
         long attempt,
         String workerId,
-        long leaseMillis) {
+        long leaseMillis,
+        String result,
+        String failureReason) {
 
     static Job queued(SubmitJob submit) {
         return new Job(submit.getJobId(), submit.getType(), submit.getPayload(),
-                submit.getSubmittedAtMillis(), JobState.QUEUED, 0, "", 0);
+                submit.getSubmittedAtMillis(), JobState.QUEUED, 0, "", 0, "", "");
     }
 
     Job claimedBy(String newWorkerId, long newLeaseMillis) {
         return new Job(jobId, type, payload, submittedAtMillis,
-                JobState.RUNNING, attempt + 1, newWorkerId, newLeaseMillis);
+                JobState.RUNNING, attempt + 1, newWorkerId, newLeaseMillis, "", failureReason);
+    }
+
+    Job completed(String newResult) {
+        return new Job(jobId, type, payload, submittedAtMillis,
+                JobState.COMPLETED, attempt, workerId, 0, newResult, failureReason);
+    }
+
+    Job requeued(String reason) {
+        return new Job(jobId, type, payload, submittedAtMillis,
+                JobState.QUEUED, attempt, "", 0, "", reason);
     }
 }

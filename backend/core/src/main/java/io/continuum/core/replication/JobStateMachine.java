@@ -3,11 +3,15 @@ package io.continuum.core.replication;
 import io.continuum.core.replication.ApplyResult.Status;
 import io.continuum.protocol.v1.ClaimJob;
 import io.continuum.protocol.v1.Command;
+import io.continuum.protocol.v1.CompleteJob;
+import io.continuum.protocol.v1.ExpireClaim;
+import io.continuum.protocol.v1.FailJob;
 import io.continuum.protocol.v1.SubmitJob;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 public final class JobStateMachine implements StateMachine {
 
@@ -24,6 +28,9 @@ public final class JobStateMachine implements StateMachine {
             case NOOP, READ_BARRIER -> new ApplyResult(Status.OK, "", 0);
             case SUBMIT_JOB -> submit(command.getSubmitJob());
             case CLAIM_JOB -> claim(command.getClaimJob());
+            case COMPLETE_JOB -> complete(command.getCompleteJob());
+            case FAIL_JOB -> fail(command.getFailJob());
+            case EXPIRE_CLAIM -> expire(command.getExpireClaim());
             default -> throw new IllegalArgumentException("unsupported command " + command.getKindCase());
         };
         lastApplied = index;
@@ -67,6 +74,36 @@ public final class JobStateMachine implements StateMachine {
         Job claimed = job.claimedBy(claim.getWorkerId(), claim.getLeaseMillis());
         jobs.put(job.jobId(), claimed);
         return result(Status.OK, claimed);
+    }
+
+    private ApplyResult complete(CompleteJob complete) {
+        Job job = jobs.get(complete.getJobId());
+        // The worker sends the result again if the first reply was lost.
+        if (job != null && job.state() == JobState.COMPLETED && job.attempt() == complete.getFencingToken()) {
+            return result(Status.OK, job);
+        }
+        return endClaim(complete.getJobId(), complete.getFencingToken(), j -> j.completed(complete.getResult()));
+    }
+
+    private ApplyResult fail(FailJob fail) {
+        return endClaim(fail.getJobId(), fail.getFencingToken(), job -> job.requeued(fail.getReason()));
+    }
+
+    private ApplyResult expire(ExpireClaim expire) {
+        return endClaim(expire.getJobId(), expire.getFencingToken(), job -> job.requeued("lease expired"));
+    }
+
+    private ApplyResult endClaim(String jobId, long token, UnaryOperator<Job> change) {
+        Job job = jobs.get(jobId);
+        if (job == null) {
+            return new ApplyResult(Status.JOB_NOT_FOUND, jobId, 0);
+        }
+        if (job.state() != JobState.RUNNING || job.attempt() != token) {
+            return result(Status.STALE_TOKEN, job);
+        }
+        Job changed = change.apply(job);
+        jobs.put(jobId, changed);
+        return result(Status.OK, changed);
     }
 
     private static ApplyResult result(Status status, Job job) {

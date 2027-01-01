@@ -3,6 +3,9 @@ package io.continuum.core.replication;
 import io.continuum.core.replication.ApplyResult.Status;
 import io.continuum.protocol.v1.ClaimJob;
 import io.continuum.protocol.v1.Command;
+import io.continuum.protocol.v1.CompleteJob;
+import io.continuum.protocol.v1.ExpireClaim;
+import io.continuum.protocol.v1.FailJob;
 import io.continuum.protocol.v1.Noop;
 import io.continuum.protocol.v1.SubmitJob;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,24 @@ class JobStateMachineTest {
     private ApplyResult claim(String jobId, String workerId) {
         return apply(Command.newBuilder()
                 .setClaimJob(ClaimJob.newBuilder().setJobId(jobId).setWorkerId(workerId).setLeaseMillis(5_000))
+                .build());
+    }
+
+    private ApplyResult complete(String jobId, long token, String result) {
+        return apply(Command.newBuilder()
+                .setCompleteJob(CompleteJob.newBuilder().setJobId(jobId).setFencingToken(token).setResult(result))
+                .build());
+    }
+
+    private ApplyResult fail(String jobId, long token, String reason) {
+        return apply(Command.newBuilder()
+                .setFailJob(FailJob.newBuilder().setJobId(jobId).setFencingToken(token).setReason(reason))
+                .build());
+    }
+
+    private ApplyResult expire(String jobId, long token) {
+        return apply(Command.newBuilder()
+                .setExpireClaim(ExpireClaim.newBuilder().setJobId(jobId).setFencingToken(token))
                 .build());
     }
 
@@ -99,6 +120,63 @@ class JobStateMachineTest {
     @Test
     void unknownJobCannotBeClaimed() {
         assertEquals(Status.JOB_NOT_FOUND, claim("job-1", "worker-1").status());
+    }
+
+    @Test
+    void currentTokenCompletesTheJob() {
+        submit("request-1", "job-1", "hello");
+        claim("job-1", "worker-1");
+
+        assertEquals(Status.OK, complete("job-1", 1, "done").status());
+        assertEquals(JobState.COMPLETED, job("job-1").state());
+        assertEquals("done", job("job-1").result());
+        assertEquals(Status.INVALID_STATE, claim("job-1", "worker-2").status());
+    }
+
+    @Test
+    void repeatedCompleteKeepsTheFirstResult() {
+        submit("request-1", "job-1", "hello");
+        claim("job-1", "worker-1");
+        complete("job-1", 1, "first");
+
+        assertEquals(Status.OK, complete("job-1", 1, "second").status());
+        assertEquals("first", job("job-1").result());
+    }
+
+    @Test
+    void failedJobCanBeClaimedAgainWithTheNextToken() {
+        submit("request-1", "job-1", "hello");
+        claim("job-1", "worker-1");
+
+        assertEquals(Status.OK, fail("job-1", 1, "broken").status());
+        assertEquals(JobState.QUEUED, job("job-1").state());
+        assertEquals("broken", job("job-1").failureReason());
+        assertEquals(new ApplyResult(Status.OK, "job-1", 2), claim("job-1", "worker-2"));
+    }
+
+    @Test
+    void slowWorkerCannotChangeTheJobAfterItsLeaseExpired() {
+        submit("request-1", "job-1", "hello");
+        claim("job-1", "worker-1");
+        assertEquals(Status.OK, expire("job-1", 1).status());
+
+        assertEquals(Status.STALE_TOKEN, complete("job-1", 1, "late").status());
+        assertEquals(JobState.QUEUED, job("job-1").state());
+
+        claim("job-1", "worker-2");
+        assertEquals(new ApplyResult(Status.STALE_TOKEN, "job-1", 2), complete("job-1", 1, "late"));
+        assertEquals(Status.STALE_TOKEN, fail("job-1", 1, "late").status());
+        assertEquals(Status.STALE_TOKEN, expire("job-1", 1).status());
+
+        assertEquals(Status.OK, complete("job-1", 2, "good").status());
+        assertEquals("good", job("job-1").result());
+        assertEquals(Status.STALE_TOKEN, complete("job-1", 1, "late").status());
+        assertEquals("good", job("job-1").result());
+    }
+
+    @Test
+    void unknownJobCannotBeCompleted() {
+        assertEquals(Status.JOB_NOT_FOUND, complete("job-1", 1, "done").status());
     }
 
     @Test
