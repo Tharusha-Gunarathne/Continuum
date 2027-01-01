@@ -53,6 +53,23 @@ class JobStateMachineTest {
     }
 
     @Test
+    void retriedSubmitReturnsTheFirstJob() {
+        ApplyResult first = submit("request-1", "job-1", "hello");
+
+        assertEquals(first, submit("request-1", "job-2", "hello"));
+        assertEquals(Optional.empty(), machine.job("job-2"));
+    }
+
+    @Test
+    void requestIdCannotBeReusedForAnotherPayload() {
+        submit("request-1", "job-1", "hello");
+
+        assertEquals(Status.REQUEST_ID_CONFLICT, submit("request-1", "job-2", "other").status());
+        assertEquals("hello", job("job-1").payload());
+        assertEquals(Optional.empty(), machine.job("job-2"));
+    }
+
+    @Test
     void unknownJobIsEmpty() {
         assertEquals(Optional.empty(), machine.job("job-1"));
     }

@@ -11,6 +11,7 @@ import java.util.Optional;
 public final class JobStateMachine implements StateMachine {
 
     private final Map<String, Job> jobs = new HashMap<>();
+    private final Map<String, String> jobIdByRequestId = new HashMap<>();
     private long lastApplied;
 
     @Override
@@ -37,11 +38,19 @@ public final class JobStateMachine implements StateMachine {
     }
 
     private ApplyResult submit(SubmitJob submit) {
+        String savedJobId = jobIdByRequestId.get(submit.getRequestId());
+        if (savedJobId != null) {
+            Job saved = jobs.get(savedJobId);
+            boolean sameRequest = saved.type().equals(submit.getType()) && saved.payload().equals(submit.getPayload());
+            return new ApplyResult(sameRequest ? Status.OK : Status.REQUEST_ID_CONFLICT, savedJobId, 0);
+        }
+
         String jobId = submit.getJobId();
         if (jobs.containsKey(jobId)) {
             return new ApplyResult(Status.INVALID_STATE, jobId, 0);
         }
         jobs.put(jobId, Job.queued(submit));
+        jobIdByRequestId.put(submit.getRequestId(), jobId);
         return new ApplyResult(Status.OK, jobId, 0);
     }
 }
