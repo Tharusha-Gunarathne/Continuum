@@ -21,4 +21,8 @@ public class FaultFilter {
     public boolean isBlocked(String peerId) {
         return blockedPeers.contains(peerId);
     }
+
+    public Set<String> getBlockedPeers() {
+    return Set.copyOf(blockedPeers);
+    }
 }
