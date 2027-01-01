@@ -12,6 +12,7 @@ public class WorkerApplication {
             config = WorkerConfig.fromEnvironment(System.getenv());
         } catch (Exception e) {
             System.err.println("Worker configuration error: " + e.getMessage());
+            System.exit(1);
             return;
         }
 
