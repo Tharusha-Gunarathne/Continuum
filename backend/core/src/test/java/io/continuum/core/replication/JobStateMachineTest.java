@@ -8,8 +8,12 @@ import io.continuum.protocol.v1.ExpireClaim;
 import io.continuum.protocol.v1.FailJob;
 import io.continuum.protocol.v1.Noop;
 import io.continuum.protocol.v1.SubmitJob;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,7 +21,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JobStateMachineTest {
 
-    private final JobStateMachine machine = new JobStateMachine();
+    @TempDir
+    Path directory;
+    private JobStateMachine machine;
+
+    @BeforeEach
+    void open() {
+        machine = new JobStateMachine(directory.resolve("jobs.db"));
+    }
+
+    @AfterEach
+    void close() {
+        machine.close();
+    }
 
     private ApplyResult apply(Command command) {
         return machine.apply(machine.lastApplied() + 1, command);
