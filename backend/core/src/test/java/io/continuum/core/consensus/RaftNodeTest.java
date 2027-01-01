@@ -6,6 +6,7 @@ import io.continuum.protocol.v1.RequestVoteRequest;
 import io.continuum.protocol.v1.RequestVoteResponse;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -119,5 +120,79 @@ class RaftNodeTest {
         assertFalse(node.electionTimedOut(later));                 // the timer was restarted
 
         assertFalse(node.handleAppendEntries(heartbeat(0), later).getSuccess());   // an old leader
+    }
+
+    private LogEntry entry(long index, long term) {
+        return LogEntry.newBuilder().setIndex(index).setTerm(term).build();
+    }
+
+    private RaftNode nodeWithTerms(long... terms) {
+        RaftNode node = new RaftNode("node-1");
+        for (long term : terms) {
+            node.log().add(entry(node.lastLogIndex() + 1, term));
+        }
+        return node;
+    }
+
+    private AppendEntriesRequest append(long prevIndex, long prevTerm, LogEntry... entries) {
+        return AppendEntriesRequest.newBuilder()
+                .setTerm(3)
+                .setLeaderId("node-2")
+                .setPrevLogIndex(prevIndex)
+                .setPrevLogTerm(prevTerm)
+                .addAllEntries(List.of(entries))
+                .build();
+    }
+
+    private List<Long> termsIn(RaftNode node) {
+        return node.log().stream().map(LogEntry::getTerm).toList();
+    }
+
+    @Test
+    void refusesWhenThePreviousEntryIsMissing() {
+        RaftNode node = nodeWithTerms(2, 2, 2);
+
+        assertFalse(node.handleAppendEntries(append(5, 2, entry(6, 3)), 0).getSuccess());
+        assertEquals(List.of(2L, 2L, 2L), termsIn(node));      // nothing changed
+    }
+
+    @Test
+    void refusesWhenThePreviousEntryHasAnotherTerm() {
+        RaftNode node = nodeWithTerms(1, 1, 1);
+
+        // the leader says: before this comes entry 3, term 2
+        assertFalse(node.handleAppendEntries(append(3, 2, entry(4, 3)), 0).getSuccess());
+        assertEquals(List.of(1L, 1L, 1L), termsIn(node));
+    }
+
+    @Test
+    void replacesAConflictAndEverythingAfterIt() {
+        RaftNode node = nodeWithTerms(2, 2, 2);
+
+        // before this comes entry 1, term 2. It carries entry 2 from term 3
+        assertTrue(node.handleAppendEntries(append(1, 2, entry(2, 3)), 0).getSuccess());
+        assertEquals(List.of(2L, 3L), termsIn(node));
+    }
+
+    @Test
+    void lateMessageDeletesNothing() {
+        RaftNode node = nodeWithTerms(2, 2, 2);
+
+        // before this comes entry 1, term 2. It carries entry 2, which you already have
+        assertTrue(node.handleAppendEntries(append(1, 2, entry(2, 2)), 0).getSuccess());
+        assertEquals(List.of(2L, 2L, 2L), termsIn(node));
+
+        // an old heartbeat: the same message without entries
+        assertTrue(node.handleAppendEntries(append(0, 0), 0).getSuccess());
+        assertEquals(List.of(2L, 2L, 2L), termsIn(node));
+    }
+
+    @Test
+    void emptyLogAcceptsTheFirstEntry() {
+        RaftNode node = new RaftNode("node-1");
+
+        // nothing comes before entry 1
+        assertTrue(node.handleAppendEntries(append(0, 0, entry(1, 3)), 0).getSuccess());
+        assertEquals(List.of(3L), termsIn(node));
     }
 }

@@ -117,16 +117,41 @@ public class RaftNode {
         observeTerm(request.getTerm());
 
         boolean fromCurrentLeader = request.getTerm() == currentTerm;
-        if (fromCurrentLeader) {
-            role = Role.FOLLOWER;
-            leaderId = request.getLeaderId();
-            resetElectionTimer(nowNanos);
-        }
 
-        return AppendEntriesResponse.newBuilder()
-                .setTerm(currentTerm)
-                .setSuccess(fromCurrentLeader)
-                .build();
+        AppendEntriesResponse.Builder responseBuilder = AppendEntriesResponse.newBuilder()
+                .setTerm(currentTerm);
+
+        if (!fromCurrentLeader)
+            return responseBuilder.setSuccess(false).build();
+
+        role = Role.FOLLOWER;
+        leaderId = request.getLeaderId();
+        resetElectionTimer(nowNanos);
+
+        List<LogEntry> entriesList = request.getEntriesList();
+        long index = request.getPrevLogIndex();
+        long term = request.getPrevLogTerm();
+
+        if(lastLogIndex()>=index && term==termAt(index)){
+            long entryNumber = index+1;
+            for (LogEntry entry : entriesList) {
+                if (entryNumber > log.size()) {
+                    // missing: add it
+                    log.add(entry);
+                } else if (termAt(entryNumber)==entry.getTerm()) {
+                    // same: nothing to do
+                } else {
+                    // different: remove mine and everything after it, then add
+                    log.subList((int) (entryNumber - 1), log.size()).clear();
+                    log.add(entry);
+                }
+                entryNumber++;
+            }
+            return responseBuilder
+                    .setSuccess(true)
+                    .build();
+        }
+        return responseBuilder.setSuccess(false).build();
     }
 
     public synchronized Optional<AppendEntriesRequest> createAppendEntries(String peerId){
