@@ -1,6 +1,7 @@
 package io.continuum.core.replication;
 
 import io.continuum.core.replication.ApplyResult.Status;
+import io.continuum.protocol.v1.CancelJob;
 import io.continuum.protocol.v1.ClaimJob;
 import io.continuum.protocol.v1.Command;
 import io.continuum.protocol.v1.CompleteJob;
@@ -8,8 +9,13 @@ import io.continuum.protocol.v1.ExpireClaim;
 import io.continuum.protocol.v1.FailJob;
 import io.continuum.protocol.v1.Noop;
 import io.continuum.protocol.v1.SubmitJob;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,7 +23,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JobStateMachineTest {
 
-    private final JobStateMachine machine = new JobStateMachine();
+    @TempDir
+    Path directory;
+    private JobStateMachine machine;
+
+    @BeforeEach
+    void open() {
+        machine = new JobStateMachine(directory.resolve("jobs.db"));
+    }
+
+    @AfterEach
+    void close() {
+        machine.close();
+    }
 
     private ApplyResult apply(Command command) {
         return machine.apply(machine.lastApplied() + 1, command);
@@ -55,6 +73,12 @@ class JobStateMachineTest {
     private ApplyResult expire(String jobId, long token) {
         return apply(Command.newBuilder()
                 .setExpireClaim(ExpireClaim.newBuilder().setJobId(jobId).setFencingToken(token))
+                .build());
+    }
+
+    private ApplyResult cancel(String jobId) {
+        return apply(Command.newBuilder()
+                .setCancelJob(CancelJob.newBuilder().setRequestId("cancel-1").setJobId(jobId))
                 .build());
     }
 
@@ -177,6 +201,95 @@ class JobStateMachineTest {
     @Test
     void unknownJobCannotBeCompleted() {
         assertEquals(Status.JOB_NOT_FOUND, complete("job-1", 1, "done").status());
+    }
+
+    @Test
+    void jobFailsAfterTheLastAttempt() {
+        submit("request-1", "job-1", "hello");
+        for (int token = 1; token < JobStateMachine.MAX_ATTEMPTS; token++) {
+            claim("job-1", "worker-1");
+            fail("job-1", token, "broken");
+            assertEquals(JobState.QUEUED, job("job-1").state());
+        }
+        claim("job-1", "worker-1");
+
+        assertEquals(Status.OK, fail("job-1", JobStateMachine.MAX_ATTEMPTS, "last").status());
+        assertEquals(JobState.FAILED, job("job-1").state());
+        assertEquals("last", job("job-1").failureReason());
+        assertEquals(Status.INVALID_STATE, claim("job-1", "worker-2").status());
+    }
+
+    @Test
+    void expiredLeaseNeverFailsTheJob() {
+        submit("request-1", "job-1", "hello");
+        for (int token = 1; token <= JobStateMachine.MAX_ATTEMPTS + 1; token++) {
+            claim("job-1", "worker-1");
+            expire("job-1", token);
+            assertEquals(JobState.QUEUED, job("job-1").state());
+        }
+    }
+
+    @Test
+    void queuedJobCanBeCancelled() {
+        submit("request-1", "job-1", "hello");
+
+        assertEquals(Status.OK, cancel("job-1").status());
+        assertEquals(JobState.CANCELLED, job("job-1").state());
+        assertEquals(Status.INVALID_STATE, claim("job-1", "worker-1").status());
+        assertEquals(Status.OK, cancel("job-1").status());
+    }
+
+    @Test
+    void workerCannotCompleteACancelledJob() {
+        submit("request-1", "job-1", "hello");
+        claim("job-1", "worker-1");
+
+        assertEquals(new ApplyResult(Status.OK, "job-1", 0), cancel("job-1"));
+        assertEquals(Status.STALE_TOKEN, complete("job-1", 1, "late").status());
+        assertEquals(JobState.CANCELLED, job("job-1").state());
+    }
+
+    @Test
+    void finishedJobCannotBeCancelled() {
+        submit("request-1", "job-1", "hello");
+        claim("job-1", "worker-1");
+        complete("job-1", 1, "done");
+
+        assertEquals(Status.INVALID_STATE, cancel("job-1").status());
+        assertEquals("done", job("job-1").result());
+        assertEquals(Status.JOB_NOT_FOUND, cancel("job-2").status());
+    }
+
+    @Test
+    void newestJobsComeFirst() {
+        submit("request-1", "job-1", "hello");
+        submit("request-2", "job-2", "hello");
+        submit("request-3", "job-3", "hello");
+        claim("job-1", "worker-1");
+
+        assertEquals(List.of("job-3", "job-2"), machine.newestJobs(2).stream().map(Job::jobId).toList());
+        assertEquals(3, machine.newestJobs(10).size());
+    }
+
+    @Test
+    void historyShowsAcceptedAndRejectedCommands() {
+        submit("request-1", "job-1", "hello");
+        submit("request-2", "job-2", "hello");
+        claim("job-1", "worker-1");
+        expire("job-1", 1);
+        claim("job-1", "worker-2");
+        complete("job-1", 1, "late");
+        complete("job-1", 2, "good");
+
+        assertEquals(List.of(
+                new JobHistoryEntry(1, "SUBMIT_JOB", Status.OK, JobState.QUEUED, 0, ""),
+                new JobHistoryEntry(3, "CLAIM_JOB", Status.OK, JobState.RUNNING, 1, "worker-1"),
+                new JobHistoryEntry(4, "EXPIRE_CLAIM", Status.OK, JobState.QUEUED, 1, ""),
+                new JobHistoryEntry(5, "CLAIM_JOB", Status.OK, JobState.RUNNING, 2, "worker-2"),
+                new JobHistoryEntry(6, "COMPLETE_JOB", Status.STALE_TOKEN, JobState.RUNNING, 2, "worker-2"),
+                new JobHistoryEntry(7, "COMPLETE_JOB", Status.OK, JobState.COMPLETED, 2, "worker-2")),
+                machine.history("job-1"));
+        assertEquals(List.of(), machine.history("job-9"));
     }
 
     @Test

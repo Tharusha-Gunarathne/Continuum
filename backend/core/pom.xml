@@ -13,12 +13,28 @@
     <artifactId>core</artifactId>
 
     <dependencies>
+
+        <!-- Protocol module -->
         <dependency>
             <groupId>io.continuum</groupId>
             <artifactId>protocol</artifactId>
             <version>${project.version}</version>
         </dependency>
 
+        <!-- gRPC API -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-api</artifactId>
+        </dependency>
+
+        <!-- gRPC In-process testing -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-inprocess</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- JUnit 5 testing -->
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
@@ -29,6 +45,7 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+
     </dependencies>
 
 </project>

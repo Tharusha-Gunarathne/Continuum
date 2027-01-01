@@ -6,8 +6,11 @@ import io.continuum.protocol.v1.Command;
 import io.continuum.protocol.v1.LogEntry;
 import io.continuum.protocol.v1.SubmitJob;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -23,12 +26,21 @@ class ApplyLoopTest {
 
     private final FakeConsensus consensus = new FakeConsensus();
     private final LogStore log = new InMemoryLogStore();
-    private final JobStateMachine machine = new JobStateMachine();
-    private final ApplyLoop loop = new ApplyLoop(consensus, log, machine);
+    @TempDir
+    Path directory;
+    private JobStateMachine machine;
+    private ApplyLoop loop;
+
+    @BeforeEach
+    void open() {
+        machine = new JobStateMachine(directory.resolve("jobs.db"));
+        loop = new ApplyLoop(consensus, log, machine);
+    }
 
     @AfterEach
     void close() {
         loop.close();
+        machine.close();
     }
 
     private static Command submit(int number) {
