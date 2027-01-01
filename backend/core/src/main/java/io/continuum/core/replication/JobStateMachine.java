@@ -17,8 +17,9 @@ import java.util.function.UnaryOperator;
 /** The durable job state of one node. After a restart it continues from the last applied entry. */
 public final class JobStateMachine implements StateMachine, AutoCloseable {
 
-    /** A constant, because every node must make the same decision for the same log entry. */
-    static final int MAX_ATTEMPTS = 3;
+    // Constants, because every node must make the same decision for the same log entry.
+    static final int MAX_FAILURES = 3;
+    static final int MAX_EXPIRED_LEASES = 5;
 
     private final JobStore store;
     // Changes only after the entry is saved.
@@ -119,12 +120,11 @@ public final class JobStateMachine implements StateMachine, AutoCloseable {
     }
 
     private Outcome fail(FailJob fail) {
-        return endClaim(fail.getJobId(), fail.getFencingToken(), job ->
-                job.attempt() < MAX_ATTEMPTS ? job.requeued(fail.getReason()) : job.failed(fail.getReason()));
+        return endClaim(fail.getJobId(), fail.getFencingToken(), job -> job.afterFailure(fail.getReason(), MAX_FAILURES));
     }
 
     private Outcome expire(ExpireClaim expire) {
-        return endClaim(expire.getJobId(), expire.getFencingToken(), job -> job.requeued("lease expired"));
+        return endClaim(expire.getJobId(), expire.getFencingToken(), job -> job.afterExpiredLease(MAX_EXPIRED_LEASES));
     }
 
     private Outcome cancel(CancelJob cancel) {
