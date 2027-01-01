@@ -18,21 +18,21 @@ If the property is false or absent, Spring does not register the controller. Req
 
 `POST /admin/faults/partition`
 
-Send a JSON object containing the scheduler peer IDs to block. Each request replaces the previous set. For this example, the target is scheduler `n1` on port 8081. Substitute your scheduler's port and configured peer IDs if they differ.
+Send a JSON object containing the scheduler peer IDs to block. Each request replaces the previous set. For this example, the target is scheduler `node-1` on port 8081. Substitute your scheduler's port and configured peer IDs if they differ.
 
 **Request body**
 
 ```json
-{"blockedPeers":["n2","n3"]}
+{"blockedPeers":["node-2","node-3"]}
 ```
 
 **PowerShell**
 
 ```powershell
-'{"blockedPeers":["n2","n3"]}' | curl.exe -i -X POST "http://localhost:8081/admin/faults/partition" -H "Content-Type: application/json" --data-binary "@-"
+'{"blockedPeers":["node-2","node-3"]}' | curl.exe -i -X POST "http://localhost:8081/admin/faults/partition" -H "Content-Type: application/json" --data-binary "@-"
 ```
 
-**Success** — HTTP 200 OK with an empty body. The local filter now blocks `n2` and `n3`. This response confirms the filter update. Verify network isolation separately with the running cluster.
+**Success** — HTTP 200 OK with an empty body. The local filter now blocks `node-2` and `node-3`. This response confirms the filter update. Verify network isolation separately with the running cluster.
 
 ## 2. List blocked peers
 
@@ -49,7 +49,7 @@ curl.exe -i "http://localhost:8081/admin/faults"
 **Success** — HTTP 200 OK with a JSON array of peer IDs. The order may vary. After the partition example, a valid response is
 
 ```json
-["n2","n3"]
+["node-2","node-3"]
 ```
 
 ## 3. Heal the local partition
@@ -68,7 +68,7 @@ curl.exe -i -X POST "http://localhost:8081/admin/faults/heal"
 
 ## Other fault operations
 
-Clock offset and node pause are outside the three routes described above. The planned routes are `POST /admin/faults/clock-offset` and `POST /admin/faults/pause`. Confirm their payloads and responses with the relevant implementations before using them in a demo.
+Clock offset and node pause are outside the three routes described above. The planned routes are `POST /admin/faults/clock-offset` and `POST /admin/faults/pause`. Like the routes above, each call goes directly to the scheduler that it affects, so no `nodeId` field is needed. Confirm their payloads and responses with the relevant implementations before using them in a demo.
 
 ## Safety and testing
 
