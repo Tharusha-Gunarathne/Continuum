@@ -1,9 +1,7 @@
 package io.continuum.scheduler;
 
 import io.continuum.core.consensus.Peer;
-import io.continuum.protocol.v1.RaftServiceGrpc;
-import io.continuum.protocol.v1.RequestVoteRequest;
-import io.continuum.protocol.v1.RequestVoteResponse;
+import io.continuum.protocol.v1.*;
 import io.grpc.Grpc;
 import io.grpc.InsecureChannelCredentials;
 import io.grpc.ManagedChannel;
@@ -21,7 +19,12 @@ public class PeerClient {
     }
 
     public RequestVoteResponse requestVote(RequestVoteRequest request) {
-        return stub.withDeadlineAfter(500, TimeUnit.MILLISECONDS).
+        return stub.withDeadlineAfter(100, TimeUnit.MILLISECONDS).
                 requestVote(request);
+    }
+
+    public AppendEntriesResponse appendEntries(AppendEntriesRequest request) {
+        return stub.withDeadlineAfter(100, TimeUnit.MILLISECONDS)
+                .appendEntries(request);
     }
 }
