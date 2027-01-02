@@ -11,8 +11,12 @@ continuum:
     grpc-port: ${GRPC_PORT:9090}
     data-directory: ${DATA_DIRECTORY:./data}
 
+  faults:
+    enabled: ${FAULTS_ENABLED:false}
+
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+
