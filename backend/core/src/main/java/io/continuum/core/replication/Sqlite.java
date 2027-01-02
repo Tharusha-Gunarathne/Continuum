@@ -10,15 +10,17 @@ final class Sqlite {
 
     private Sqlite() {}
 
-    /** Opens the file, or creates it, and runs the {@code CREATE TABLE} statement. */
-    static Connection open(Path file, String createTable) {
+    /** Opens the file, or creates it, and runs the setup statements. */
+    static Connection open(Path file, String... setup) {
         try {
             Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file);
             try (Statement statement = connection.createStatement()) {
                 statement.execute("PRAGMA journal_mode=WAL");
                 // With WAL, only FULL syncs the disk at each commit. NORMAL can lose the last commits.
                 statement.execute("PRAGMA synchronous=FULL");
-                statement.execute(createTable);
+                for (String sql : setup) {
+                    statement.execute(sql);
+                }
             } catch (SQLException e) {
                 connection.close();
                 throw e;
