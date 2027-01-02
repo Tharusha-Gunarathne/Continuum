@@ -187,6 +187,7 @@ public class RaftNode {
             matchIndex.put(peerId, index);
             nextIndex.put(peerId, index+1);
         }else{
+            if(currentTerm != request.getTerm()) return;
             nextIndex.put(peerId, request.getPrevLogIndex());
         }
     }

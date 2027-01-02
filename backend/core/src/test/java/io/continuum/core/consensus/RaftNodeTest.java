@@ -1,9 +1,6 @@
 package io.continuum.core.consensus;
 
-import io.continuum.protocol.v1.AppendEntriesRequest;
-import io.continuum.protocol.v1.LogEntry;
-import io.continuum.protocol.v1.RequestVoteRequest;
-import io.continuum.protocol.v1.RequestVoteResponse;
+import io.continuum.protocol.v1.*;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -194,5 +191,28 @@ class RaftNodeTest {
         // nothing comes before entry 1
         assertTrue(node.handleAppendEntries(append(0, 0, entry(1, 3)), 0).getSuccess());
         assertEquals(List.of(3L), termsIn(node));
+    }
+
+    private void becomeLeader(RaftNode node) {
+        node.startElection(0);
+        node.handleVoteResponse("node-2", yes(node.currentTerm()), 3);
+    }
+
+    private AppendEntriesResponse answer(long term, boolean success) {
+        return AppendEntriesResponse.newBuilder().setTerm(term).setSuccess(success).build();
+    }
+
+    @Test
+    void ignoresAnAnswerToAMessageFromAnOldTerm() {
+        RaftNode node = new RaftNode("node-1");
+        becomeLeader(node);                                   // leader in term 1
+        AppendEntriesRequest old = node.createAppendEntries("node-2").orElseThrow();
+
+        becomeLeader(node);                                   // leader again, in term 2
+        // node-2 answers the old message: no, and I am in term 2
+        node.handleAppendEntriesResponse("node-2", old, answer(2, false));
+
+        // the log is empty, so what comes before the next entry?
+        assertEquals(0, node.createAppendEntries("node-2").orElseThrow().getPrevLogIndex());
     }
 }
