@@ -11,6 +11,13 @@ import io.continuum.core.replication.JobStateMachine;
 import io.continuum.protocol.v1.ClaimJobRequest;
 import io.continuum.protocol.v1.ClaimJobResponse;
 import io.continuum.protocol.v1.Command;
+import io.continuum.protocol.v1.CompleteJobRequest;
+import io.continuum.protocol.v1.CompleteJobResponse;
+import io.continuum.protocol.v1.FailJobRequest;
+import io.continuum.protocol.v1.FailJobResponse;
+import io.continuum.protocol.v1.HeartbeatRequest;
+import io.continuum.protocol.v1.HeartbeatResponse;
+import io.continuum.protocol.v1.RunningJob;
 import io.continuum.protocol.v1.LogEntry;
 import io.continuum.protocol.v1.ReplyStatus;
 import io.continuum.protocol.v1.SubmitJob;
@@ -26,6 +33,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -75,6 +83,8 @@ class WorkerGrpcServiceTest {
     private ApplyLoop loop;
     private CommandRunner commands;
     private WorkerGrpcService service;
+    private LeaseManager leases;
+    private long nowNanos;
 
     @BeforeEach
     void open() {
@@ -82,11 +92,12 @@ class WorkerGrpcServiceTest {
         loop = new ApplyLoop(consensus, consensus.log, machine);
         loop.start();
         commands = new CommandRunner(consensus, loop, Duration.ofSeconds(5));
-        service = new WorkerGrpcService(consensus, commands,
+        leases = new LeaseManager(consensus, commands,
                 () -> machine.newestJobs(Integer.MAX_VALUE).stream()
-                        .filter(job -> job.state() == JobState.QUEUED)
-                        .reduce((newer, older) -> older),
-                10_000);
+                        .filter(job -> job.state() == JobState.RUNNING)
+                        .toList(),
+                10_000, () -> nowNanos, () -> 123L);
+        service = new WorkerGrpcService(consensus, commands, machine::oldestQueued, 10_000, leases);
     }
 
     @AfterEach
@@ -102,11 +113,12 @@ class WorkerGrpcServiceTest {
                 .build()).get(5, TimeUnit.SECONDS);
     }
 
-    private ClaimJobResponse claim(String workerId) throws Exception {
-        CompletableFuture<ClaimJobResponse> reply = new CompletableFuture<>();
-        service.claimJob(ClaimJobRequest.newBuilder().setWorkerId(workerId).build(), new StreamObserver<>() {
+    /** Makes one call and waits for its reply. */
+    private <R> R call(Consumer<StreamObserver<R>> method) throws Exception {
+        CompletableFuture<R> reply = new CompletableFuture<>();
+        method.accept(new StreamObserver<R>() {
             @Override
-            public void onNext(ClaimJobResponse value) {
+            public void onNext(R value) {
                 reply.complete(value);
             }
 
@@ -120,6 +132,16 @@ class WorkerGrpcServiceTest {
             }
         });
         return reply.get(5, TimeUnit.SECONDS);
+    }
+
+    private ClaimJobResponse claim(String workerId) throws Exception {
+        return this.<ClaimJobResponse>call(observer -> service.claimJob(
+                ClaimJobRequest.newBuilder().setWorkerId(workerId).build(), observer));
+    }
+
+    private ReplyStatus complete(String jobId, long token) throws Exception {
+        return this.<CompleteJobResponse>call(observer -> service.completeJob(CompleteJobRequest.newBuilder()
+                .setJobId(jobId).setFencingToken(token).setResult("done").build(), observer)).getStatus();
     }
 
     @Test
@@ -149,5 +171,51 @@ class WorkerGrpcServiceTest {
         assertEquals(1, reply.getFencingToken());
         assertEquals("worker-1", machine.job("job-1").map(Job::workerId).orElseThrow());
         assertEquals("job-2", claim("worker-2").getJobId());
+    }
+
+    @Test
+    void completesAJobAndRejectsAWrongToken() throws Exception {
+        submit("job-1");
+        claim("worker-1");
+
+        assertEquals(ReplyStatus.STALE_TOKEN, complete("job-1", 2));
+        assertEquals(ReplyStatus.OK, complete("job-1", 1));
+        assertEquals(JobState.COMPLETED, machine.job("job-1").orElseThrow().state());
+        assertEquals(ReplyStatus.JOB_NOT_FOUND, complete("missing", 1));
+    }
+
+    @Test
+    void aFailedJobGoesBackToTheQueue() throws Exception {
+        submit("job-1");
+        claim("worker-1");
+
+        FailJobResponse reply = this.<FailJobResponse>call(observer -> service.failJob(FailJobRequest.newBuilder()
+                .setJobId("job-1").setFencingToken(1).setReason("boom").build(), observer));
+
+        assertEquals(ReplyStatus.OK, reply.getStatus());
+        assertEquals(JobState.QUEUED, machine.job("job-1").orElseThrow().state());
+    }
+
+    @Test
+    void aHeartbeatKeepsTheLease() throws Exception {
+        submit("job-1");
+        claim("worker-1");
+        leases.tick();
+        nowNanos += TimeUnit.SECONDS.toNanos(11);
+
+        HeartbeatResponse reply = this.<HeartbeatResponse>call(observer -> service.heartbeat(
+                HeartbeatRequest.newBuilder().setWorkerId("worker-1")
+                        .addRunningJobs(RunningJob.newBuilder().setJobId("job-1").setFencingToken(1))
+                        .build(), observer));
+
+        assertEquals(ReplyStatus.OK, reply.getStatus());
+        assertEquals(0, leases.tick().size());
+    }
+
+    @Test
+    void aFollowerDoesNotAcceptAResult() throws Exception {
+        consensus.leader = false;
+
+        assertEquals(ReplyStatus.NOT_LEADER, complete("job-1", 1));
     }
 }
