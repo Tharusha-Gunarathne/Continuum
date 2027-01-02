@@ -15,6 +15,13 @@
     <dependencies>
         <dependency>
             <groupId>io.continuum</groupId>
+            <artifactId>scheduler</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>io.continuum</groupId>
             <artifactId>core</artifactId>
             <version>${project.version}</version>
         </dependency>
