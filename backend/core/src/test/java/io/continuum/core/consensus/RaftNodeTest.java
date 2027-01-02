@@ -256,6 +256,8 @@ class RaftNodeTest {
         // node-2 says yes again
         node.handleAppendEntriesResponse("node-2", next, answer(2, true), 3);
         assertEquals(3, node.commitIndex());
+
+        assertEquals(3, node.createAppendEntries("node-2").orElseThrow().getLeaderCommit());
     }
 
     private AppendEntriesRequest withCommit(long leaderCommit, AppendEntriesRequest request) {
@@ -289,7 +291,7 @@ class RaftNodeTest {
     @Test
     void doesNotCommitAnEntryTheLeaderNeverConfirmed() {
         RaftNode node = nodeWithTerms(1, 1, 1);  // entry 3 is from an old leader
-        
+
         node.handleAppendEntries(withCommit(3, append(2, 1)), 0);
         assertEquals(2, node.commitIndex());
     }

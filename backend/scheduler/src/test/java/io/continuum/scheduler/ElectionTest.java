@@ -1,8 +1,10 @@
 package io.continuum.scheduler;
 
+import com.google.protobuf.ByteString;
 import io.continuum.core.consensus.Peer;
 import io.continuum.core.consensus.RaftNode;
 import io.continuum.core.consensus.Role;
+import io.continuum.protocol.v1.LogEntry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -10,8 +12,7 @@ import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ElectionTest {
     private final List<Peer> cluster = List.of(
@@ -81,5 +82,41 @@ class ElectionTest {
 
         RaftNode second = waitForLeader();
         assertTrue(second.currentTerm() > firstTerm);
+    }
+
+    private void waitUntilAllCommitted(long index) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() - deadline < 0) {
+            if (nodes.values().stream().allMatch(node -> node.commitIndex() == index)) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        fail("not every node committed up to " + index + " within 5 seconds");
+    }
+
+    @Test
+    void copiesAndCommits100EntriesOnEveryNode() throws Exception {
+        for (Peer peer : cluster) {
+            startNode(peer);
+        }
+        RaftNode leader = waitForLeader();
+        waitUntilAllCommitted(1);
+
+        synchronized (leader) {          // the heartbeats must not read the log while we add
+            for (int i = 1; i <= 100; i++) {
+                leader.log().add(LogEntry.newBuilder()
+                        .setIndex(i+1)           // the next free index
+                        .setTerm(leader.currentTerm())            // the term the leader is in now
+                        .setCommand(ByteString.copyFromUtf8("entry " + i))
+                        .build());
+            }
+        }
+
+        waitUntilAllCommitted(101);
+
+        for (RaftNode node : nodes.values()) {
+            assertEquals(leader.log(), node.log());      // the same entries in the same order
+        }
     }
 }
