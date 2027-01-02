@@ -257,4 +257,40 @@ class RaftNodeTest {
         node.handleAppendEntriesResponse("node-2", next, answer(2, true), 3);
         assertEquals(3, node.commitIndex());
     }
+
+    private AppendEntriesRequest withCommit(long leaderCommit, AppendEntriesRequest request) {
+        return request.toBuilder().setLeaderCommit(leaderCommit).build();
+    }
+
+    @Test
+    void followerCommitsTheSmallerOfTheTwo() {
+        RaftNode node = new RaftNode("node-1");
+
+        // carries entries 1, 2 and 3. The leader has committed up to 2
+        node.handleAppendEntries(withCommit(2, append(0, 0, entry(1, 3), entry(2, 3), entry(3, 3))), 0);
+        assertEquals(2, node.commitIndex());
+
+        // no entries, entry 3 comes before it. The leader has committed up to 5
+        node.handleAppendEntries(withCommit(5, append(3, 3)), 0);
+        assertEquals(3, node.commitIndex());
+    }
+
+    @Test
+    void aLateMessageDoesNotMoveCommitIndexBack() {
+        RaftNode node = nodeWithTerms(3, 3, 3);
+
+        // the newer message
+        node.handleAppendEntries(withCommit(3, append(3, 3)), 0);
+        // the older message
+        node.handleAppendEntries(withCommit(1, append(0, 0, entry(1, 3))), 0);
+        assertEquals(3, node.commitIndex());
+    }
+
+    @Test
+    void doesNotCommitAnEntryTheLeaderNeverConfirmed() {
+        RaftNode node = nodeWithTerms(1, 1, 1);  // entry 3 is from an old leader
+        
+        node.handleAppendEntries(withCommit(3, append(2, 1)), 0);
+        assertEquals(2, node.commitIndex());
+    }
 }

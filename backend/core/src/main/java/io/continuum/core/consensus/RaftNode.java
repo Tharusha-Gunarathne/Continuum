@@ -156,6 +156,10 @@ public class RaftNode {
                 }
                 entryNumber++;
             }
+            long confirmed = request.getPrevLogIndex()+request.getEntriesCount();
+            if(commitIndex < Math.min(confirmed, request.getLeaderCommit()))
+                commitIndex = Math.min(confirmed, request.getLeaderCommit());
+
             return responseBuilder
                     .setSuccess(true)
                     .build();
@@ -173,6 +177,7 @@ public class RaftNode {
                 .setLeaderId(id)
                 .setPrevLogIndex(prevIndex)
                 .setPrevLogTerm(termAt(prevIndex))
+                .setLeaderCommit(commitIndex)
                 .addAllEntries(log().subList((int) index-1,log.size()))
                 .build());
     }
