@@ -184,10 +184,10 @@ public class RaftNode {
         
         if(response.getSuccess()){
             long index = request.getPrevLogIndex() + request.getEntriesCount();
-            matchIndex.put(peerId, index);
+            if(matchIndex().getOrDefault(peerId, 0L)<index) matchIndex.put(peerId, index); // problem : match index gets overwritten from previous requests
             nextIndex.put(peerId, index+1);
         }else{
-            if(currentTerm != request.getTerm()) return;
+            if(currentTerm != request.getTerm()) return; // the answer is to a message from an old term
             nextIndex.put(peerId, request.getPrevLogIndex());
         }
     }

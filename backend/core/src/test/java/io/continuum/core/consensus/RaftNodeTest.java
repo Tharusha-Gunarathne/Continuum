@@ -215,4 +215,24 @@ class RaftNodeTest {
         // the log is empty, so what comes before the next entry?
         assertEquals(0, node.createAppendEntries("node-2").orElseThrow().getPrevLogIndex());
     }
+
+    @Test
+    void aLateYesDoesNotMoveProgressBack() {
+        RaftNode node = new RaftNode("node-1");
+        becomeLeader(node);                       // leader in term 1
+        node.createAppendEntries("node-2");       // node-2 starts at entry 1
+
+        node.log().add(entry(1, 1));
+        AppendEntriesRequest first = node.createAppendEntries("node-2").orElseThrow();    // carries entry 1
+
+        node.log().add(entry(2, 1));
+        node.log().add(entry(3, 1));
+        AppendEntriesRequest second = node.createAppendEntries("node-2").orElseThrow();   // carries entries 1, 2, 3
+
+        // both answers are yes, but the answer to "second" arrives before the answer to "first"
+        node.handleAppendEntriesResponse("node-2", second, answer(1, true));
+        node.handleAppendEntriesResponse("node-2", first, answer(1, true));
+
+        assertEquals(3, node.matchIndex().get("node-2"));     // which entries does node-2 have?
+    }
 }
