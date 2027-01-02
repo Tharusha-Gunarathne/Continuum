@@ -205,35 +205,34 @@ class RaftNodeTest {
     @Test
     void ignoresAnAnswerToAMessageFromAnOldTerm() {
         RaftNode node = new RaftNode("node-1");
-        becomeLeader(node);                                   // leader in term 1
+        becomeLeader(node); // leader in term 1
         AppendEntriesRequest old = node.createAppendEntries("node-2").orElseThrow();
 
-        becomeLeader(node);                                   // leader again, in term 2
+        becomeLeader(node); // leader again, in term 2
         // node-2 answers the old message: no, and I am in term 2
         node.handleAppendEntriesResponse("node-2", old, answer(2, false), 3);
 
-        // the log is empty, so what comes before the next entry?
-        assertEquals(0, node.createAppendEntries("node-2").orElseThrow().getPrevLogIndex());
+        // the empty log + 2 noop entries
+        assertEquals(2, node.createAppendEntries("node-2").orElseThrow().getPrevLogIndex());
     }
 
     @Test
     void aLateYesDoesNotMoveProgressBack() {
         RaftNode node = new RaftNode("node-1");
         becomeLeader(node);                       // leader in term 1
-        node.createAppendEntries("node-2");       // node-2 starts at entry 1
-
-        node.log().add(entry(1, 1));
-        AppendEntriesRequest first = node.createAppendEntries("node-2").orElseThrow();    // carries entry 1
+        node.createAppendEntries("node-2");       // node-2 starts at entry 2
 
         node.log().add(entry(2, 1));
-        node.log().add(entry(3, 1));
-        AppendEntriesRequest second = node.createAppendEntries("node-2").orElseThrow();   // carries entries 1, 2, 3
+        AppendEntriesRequest first = node.createAppendEntries("node-2").orElseThrow();    // carries entry 2
 
-        // both answers are yes, but the answer to "second" arrives before the answer to "first"
+        node.log().add(entry(3, 1));
+        node.log().add(entry(4, 1));
+        AppendEntriesRequest second = node.createAppendEntries("node-2").orElseThrow();   // carries entries 2, 3, 4
+
         node.handleAppendEntriesResponse("node-2", second, answer(1, true), 3);
         node.handleAppendEntriesResponse("node-2", first, answer(1, true), 3);
 
-        assertEquals(3, node.matchIndex().get("node-2"));     // which entries does node-2 have?
+        assertEquals(4, node.matchIndex().get("node-2"));
     }
 
     @Test
@@ -241,16 +240,21 @@ class RaftNodeTest {
         RaftNode node = nodeWithTerms(1);
         becomeLeader(node);
         becomeLeader(node);
-
-        // node-2 says yes: it has entry 1
-        AppendEntriesRequest first = node.createAppendEntries("node-2").orElseThrow();
-        node.handleAppendEntriesResponse("node-2", first, answer(2, true), 3);
+        // node-2 says yes: it has entries 1 and 2, both from term 1
+        AppendEntriesRequest upToEntry2 = AppendEntriesRequest.newBuilder()
+                .setTerm(2)
+                .setPrevLogIndex(2)
+                .setPrevLogTerm(1)
+                .build();
+        node.handleAppendEntriesResponse("node-2", upToEntry2, answer(2, true), 3);
         assertEquals(0, node.commitIndex());
 
-        // a new entry from term 2, and node-2 says yes again
-        node.log().add(entry(2, 2));
-        AppendEntriesRequest second = node.createAppendEntries("node-2").orElseThrow();
-        node.handleAppendEntriesResponse("node-2", second, answer(2, true), 3);
-        assertEquals(2, node.commitIndex());
+        // the next message carries the rest of the log
+        AppendEntriesRequest next = node.createAppendEntries("node-2").orElseThrow();
+        assertEquals(1, next.getEntriesCount());
+
+        // node-2 says yes again
+        node.handleAppendEntriesResponse("node-2", next, answer(2, true), 3);
+        assertEquals(3, node.commitIndex());
     }
 }

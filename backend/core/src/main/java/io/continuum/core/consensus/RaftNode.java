@@ -111,6 +111,14 @@ public class RaftNode {
             leaderId = id;
             nextIndex.clear();
             matchIndex.clear();
+
+            Command noop = Command.newBuilder().setNoop(Noop.getDefaultInstance()).build();
+            LogEntry entry = LogEntry.newBuilder()
+                    .setIndex(lastLogIndex()+1)
+                    .setTerm(currentTerm)
+                    .setCommand(noop.toByteString())
+                    .build();
+            log.add(entry);
         }
     }
 
