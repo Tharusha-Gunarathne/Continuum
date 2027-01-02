@@ -1,6 +1,7 @@
 package io.continuum.scheduler;
 
 import io.continuum.core.consensus.RaftNode;
+import io.continuum.core.consensus.Role;
 import io.continuum.protocol.v1.RequestVoteRequest;
 import lombok.RequiredArgsConstructor;
 
@@ -42,6 +43,7 @@ public class RaftLoop {
         if (node.electionTimedOut(System.nanoTime())) {
             startElection();
         }
+        if(node.role()== Role.LEADER) node.resetElectionTimer(System.nanoTime());
         sendHeartbeats();
     }
 
