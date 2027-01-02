@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,20 +29,37 @@ public final class ContinuumClient {
     }
 
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
+    private static final int MAX_TRIES = 10;
+    private static final long FIRST_WAIT_MILLIS = 100;
+    private static final long MAX_WAIT_MILLIS = 2_000;
+
+    /** How the client waits between tries. Tests replace it. */
+    interface Pause {
+        void millis(long millis) throws InterruptedException;
+    }
 
     private final Map<String, URI> nodes;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
+    private final Duration timeout;
+    private final Pause pause;
+    private final HttpClient http;
     private volatile String lastLeader;
 
     /** @param nodes node ID to base address, for example n1 to http://localhost:8081 */
     public ContinuumClient(Map<String, URI> nodes) {
+        this(nodes, TIMEOUT, Thread::sleep);
+    }
+
+    ContinuumClient(Map<String, URI> nodes, Duration timeout, Pause pause) {
         if (nodes == null || nodes.isEmpty()) {
             throw new IllegalArgumentException("at least one node is required");
         }
         this.nodes = new LinkedHashMap<>(nodes);
+        this.timeout = timeout;
+        this.pause = pause;
+        this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
     }
 
-    /** Tries each node at most one time. */
+    /** Tries up to 10 times. Every try sends the same requestId, so a retry makes no second job. */
     public SubmitResult submit(String requestId, String type, String payload)
             throws SubmitFailedException, InterruptedException {
         String body = "{\"requestId\":" + quote(requestId)
@@ -52,7 +70,10 @@ public final class ContinuumClient {
         List<String> failures = new ArrayList<>();
         String target = lastLeader != null ? lastLeader : untried.iterator().next();
 
-        while (target != null) {
+        for (int attempt = 1; attempt <= MAX_TRIES; attempt++) {
+            if (attempt > 1) {
+                pause.millis(waitMillis(attempt - 1));
+            }
             untried.remove(target);
             String hint = null;
             try {
@@ -74,20 +95,26 @@ public final class ContinuumClient {
                 failures.add(target + ": " + e.getClass().getSimpleName());
             }
 
-            if (hint != null && untried.contains(hint)) {
-                target = hint;
-            } else {
-                target = untried.isEmpty() ? null : untried.iterator().next();
+            if (untried.isEmpty()) {
+                untried.addAll(nodes.keySet()); // every node was tried: start a new round
             }
+            target = hint != null && untried.contains(hint) ? hint : untried.iterator().next();
         }
 
         lastLeader = null;
-        throw new SubmitFailedException("no node accepted the job " + failures);
+        throw new SubmitFailedException("no reply after " + MAX_TRIES + " tries, so it is unknown if job "
+                + requestId + " was saved " + failures);
+    }
+
+    /** 100, 200, 400 ms and so on up to 2 s, plus up to 20% random time. */
+    static long waitMillis(int retry) {
+        long base = Math.min(FIRST_WAIT_MILLIS << (retry - 1), MAX_WAIT_MILLIS);
+        return base + ThreadLocalRandom.current().nextLong(base / 5 + 1);
     }
 
     private HttpResponse<String> send(String nodeId, String body) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(nodes.get(nodeId).resolve("/api/v1/jobs"))
-                .timeout(TIMEOUT)
+                .timeout(timeout)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();

@@ -8,10 +8,14 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -43,7 +47,7 @@ class ContinuumClientTest {
         for (int i = 0; i < idsAndUris.length; i += 2) {
             nodes.put((String) idsAndUris[i], (URI) idsAndUris[i + 1]);
         }
-        return new ContinuumClient(nodes);
+        return new ContinuumClient(nodes, Duration.ofSeconds(2), millis -> { });
     }
 
     @AfterEach
@@ -75,14 +79,14 @@ class ContinuumClientTest {
     }
 
     @Test
-    void stopsAfterOnePassWhenThereIsNoLeader() throws Exception {
+    void stopsAfterTenTriesWhenThereIsNoLeader() throws Exception {
         ContinuumClient client = client(
                 "n1", node("n1", 503, "{\"error\":\"NOT_LEADER\",\"leaderId\":null}"),
                 "n2", node("n2", 503, "{\"error\":\"NOT_LEADER\",\"leaderId\":\"n1\"}"));
 
         assertThrows(ContinuumClient.SubmitFailedException.class,
                 () -> client.submit("r1", "hash", "abc"));
-        assertEquals(List.of("n1", "n2"), calls);
+        assertEquals(10, calls.size());
     }
 
     @Test
@@ -94,5 +98,46 @@ class ContinuumClientTest {
         assertThrows(ContinuumClient.SubmitFailedException.class,
                 () -> client.submit("r1", "hash", "abc"));
         assertEquals(List.of("n1"), calls);
+    }
+
+    @Test
+    void aRetryAfterATimeoutDoesNotCreateASecondJob() throws Exception {
+        Map<String, String> jobs = new ConcurrentHashMap<>(); // requestId to jobId
+        AtomicInteger requests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.setExecutor(Executors.newCachedThreadPool());
+        server.createContext("/api/v1/jobs", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String requestId = body.split("\"")[3];
+            String jobId = jobs.computeIfAbsent(requestId, id -> "job-" + (jobs.size() + 1));
+            if (requests.incrementAndGet() == 1) {
+                try {
+                    Thread.sleep(1_500); // the job is saved, but the reply is too late
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            byte[] reply = ("{\"jobId\":\"" + jobId + "\"}").getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, reply.length);
+            exchange.getResponseBody().write(reply);
+            exchange.close();
+        });
+        server.start();
+        servers.add(server);
+        URI uri = URI.create("http://localhost:" + server.getAddress().getPort());
+        ContinuumClient client = new ContinuumClient(Map.of("n1", uri), Duration.ofMillis(500), millis -> { });
+
+        assertEquals("job-1", client.submit("r1", "hash", "abc").jobId());
+        assertEquals(2, requests.get());
+        assertEquals(1, jobs.size());
+    }
+
+    @Test
+    void theWaitDoublesAndStopsGrowingAtTwoSeconds() {
+        long first = ContinuumClient.waitMillis(1);
+        long late = ContinuumClient.waitMillis(9);
+
+        assertTrue(first >= 100 && first <= 120);
+        assertTrue(late >= 2_000 && late <= 2_400);
     }
 }
