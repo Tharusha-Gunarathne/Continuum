@@ -24,6 +24,8 @@ final class JobStore implements AutoCloseable {
                     submitted_at_millis INTEGER NOT NULL,
                     state               TEXT    NOT NULL,
                     attempt             INTEGER NOT NULL,
+                    failures            INTEGER NOT NULL,
+                    expired_leases      INTEGER NOT NULL,
                     worker_id           TEXT    NOT NULL,
                     lease_millis        INTEGER NOT NULL,
                     result              TEXT    NOT NULL,
@@ -43,6 +45,7 @@ final class JobStore implements AutoCloseable {
                     worker_id TEXT    NOT NULL
                 )""",
                 "CREATE INDEX IF NOT EXISTS job_history_by_job ON job_history (job_id, log_index)",
+                "CREATE INDEX IF NOT EXISTS jobs_by_state ON jobs (state)",
                 "INSERT OR IGNORE INTO applied (id, last_index) VALUES (1, 0)");
     }
 
@@ -64,14 +67,18 @@ final class JobStore implements AutoCloseable {
         return findJob("SELECT * FROM jobs WHERE request_id = ?", requestId);
     }
 
-    private Optional<Job> findJob(String sql, String id) {
+    Optional<Job> oldestQueued() {
+        return findJob("SELECT * FROM jobs WHERE state = ? ORDER BY rowid LIMIT 1", JobState.QUEUED.name());
+    }
+
+    private Optional<Job> findJob(String sql, String value) {
         try (PreparedStatement select = connection.prepareStatement(sql)) {
-            select.setString(1, id);
+            select.setString(1, value);
             try (ResultSet row = select.executeQuery()) {
                 return row.next() ? Optional.of(readJob(row)) : Optional.empty();
             }
         } catch (SQLException e) {
-            throw new StorageException("cannot read job " + id, e);
+            throw new StorageException("cannot read job with " + value, e);
         }
     }
 
@@ -143,11 +150,14 @@ final class JobStore implements AutoCloseable {
     private void saveJob(Job job) throws SQLException {
         try (PreparedStatement upsert = connection.prepareStatement("""
                 INSERT INTO jobs (job_id, request_id, type, payload, submitted_at_millis,
-                                  state, attempt, worker_id, lease_millis, result, failure_reason)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  state, attempt, failures, expired_leases,
+                                  worker_id, lease_millis, result, failure_reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (job_id) DO UPDATE SET
                     state = excluded.state,
                     attempt = excluded.attempt,
+                    failures = excluded.failures,
+                    expired_leases = excluded.expired_leases,
                     worker_id = excluded.worker_id,
                     lease_millis = excluded.lease_millis,
                     result = excluded.result,
@@ -159,10 +169,12 @@ final class JobStore implements AutoCloseable {
             upsert.setLong(5, job.submittedAtMillis());
             upsert.setString(6, job.state().name());
             upsert.setLong(7, job.attempt());
-            upsert.setString(8, job.workerId());
-            upsert.setLong(9, job.leaseMillis());
-            upsert.setString(10, job.result());
-            upsert.setString(11, job.failureReason());
+            upsert.setInt(8, job.failures());
+            upsert.setInt(9, job.expiredLeases());
+            upsert.setString(10, job.workerId());
+            upsert.setLong(11, job.leaseMillis());
+            upsert.setString(12, job.result());
+            upsert.setString(13, job.failureReason());
             upsert.executeUpdate();
         }
     }
@@ -198,6 +210,8 @@ final class JobStore implements AutoCloseable {
                 row.getLong("submitted_at_millis"),
                 JobState.valueOf(row.getString("state")),
                 row.getLong("attempt"),
+                row.getInt("failures"),
+                row.getInt("expired_leases"),
                 row.getString("worker_id"),
                 row.getLong("lease_millis"),
                 row.getString("result"),

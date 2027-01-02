@@ -4,6 +4,8 @@ import io.continuum.core.replication.ApplyResult.Status;
 import io.continuum.protocol.v1.ClaimJob;
 import io.continuum.protocol.v1.Command;
 import io.continuum.protocol.v1.CompleteJob;
+import io.continuum.protocol.v1.ExpireClaim;
+import io.continuum.protocol.v1.FailJob;
 import io.continuum.protocol.v1.SubmitJob;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +72,26 @@ class RestartRecoveryTest {
 
         assertEquals(2, machine.lastApplied());
         assertEquals(before, machine.job("job-1").orElseThrow());
+    }
+
+    @Test
+    void failureAndExpiredLeaseCountsSurviveARestart() {
+        machine.apply(1, SUBMIT);
+        machine.apply(2, CLAIM);
+        machine.apply(3, Command.newBuilder()
+                .setExpireClaim(ExpireClaim.newBuilder().setJobId("job-1").setFencingToken(1))
+                .build());
+        machine.apply(4, CLAIM);
+        machine.apply(5, Command.newBuilder()
+                .setFailJob(FailJob.newBuilder().setJobId("job-1").setFencingToken(2).setReason("broken"))
+                .build());
+
+        restart();
+
+        Job job = machine.job("job-1").orElseThrow();
+        assertEquals(2, job.attempt());
+        assertEquals(1, job.expiredLeases());
+        assertEquals(1, job.failures());
     }
 
     @Test

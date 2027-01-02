@@ -204,29 +204,70 @@ class JobStateMachineTest {
     }
 
     @Test
-    void jobFailsAfterTheLastAttempt() {
+    void jobFailsAfterTheLastFailure() {
         submit("request-1", "job-1", "hello");
-        for (int token = 1; token < JobStateMachine.MAX_ATTEMPTS; token++) {
+        for (int token = 1; token < JobStateMachine.MAX_FAILURES; token++) {
             claim("job-1", "worker-1");
             fail("job-1", token, "broken");
             assertEquals(JobState.QUEUED, job("job-1").state());
         }
         claim("job-1", "worker-1");
 
-        assertEquals(Status.OK, fail("job-1", JobStateMachine.MAX_ATTEMPTS, "last").status());
+        assertEquals(Status.OK, fail("job-1", JobStateMachine.MAX_FAILURES, "last").status());
         assertEquals(JobState.FAILED, job("job-1").state());
         assertEquals("last", job("job-1").failureReason());
         assertEquals(Status.INVALID_STATE, claim("job-1", "worker-2").status());
     }
 
     @Test
-    void expiredLeaseNeverFailsTheJob() {
+    void jobFailsAfterTheLastExpiredLease() {
         submit("request-1", "job-1", "hello");
-        for (int token = 1; token <= JobStateMachine.MAX_ATTEMPTS + 1; token++) {
+        for (int token = 1; token < JobStateMachine.MAX_EXPIRED_LEASES; token++) {
             claim("job-1", "worker-1");
             expire("job-1", token);
             assertEquals(JobState.QUEUED, job("job-1").state());
         }
+        claim("job-1", "worker-1");
+
+        assertEquals(Status.OK, expire("job-1", JobStateMachine.MAX_EXPIRED_LEASES).status());
+        assertEquals(JobState.FAILED, job("job-1").state());
+        assertEquals("lease expired", job("job-1").failureReason());
+        assertEquals(Status.STALE_TOKEN, complete("job-1", JobStateMachine.MAX_EXPIRED_LEASES, "late").status());
+    }
+
+    @Test
+    void expiredLeasesAndFailuresAreCountedSeparately() {
+        submit("request-1", "job-1", "hello");
+        for (int token = 1; token <= 4; token++) {
+            claim("job-1", "worker-1");
+            expire("job-1", token);
+        }
+        claim("job-1", "worker-1");
+        fail("job-1", 5, "first");
+        assertEquals(JobState.QUEUED, job("job-1").state());
+        claim("job-1", "worker-1");
+        fail("job-1", 6, "second");
+
+        assertEquals(JobState.QUEUED, job("job-1").state());
+        assertEquals(4, job("job-1").expiredLeases());
+        assertEquals(2, job("job-1").failures());
+
+        assertEquals(7, claim("job-1", "worker-1").fencingToken());
+        fail("job-1", 7, "third");
+        assertEquals(JobState.FAILED, job("job-1").state());
+    }
+
+    @Test
+    void rejectedCommandsAreNotCounted() {
+        submit("request-1", "job-1", "hello");
+        claim("job-1", "worker-1");
+        expire("job-1", 1);
+        claim("job-1", "worker-2");
+        fail("job-1", 1, "late");
+        expire("job-1", 1);
+
+        assertEquals(0, job("job-1").failures());
+        assertEquals(1, job("job-1").expiredLeases());
     }
 
     @Test
@@ -269,6 +310,24 @@ class JobStateMachineTest {
 
         assertEquals(List.of("job-3", "job-2"), machine.newestJobs(2).stream().map(Job::jobId).toList());
         assertEquals(3, machine.newestJobs(10).size());
+    }
+
+    @Test
+    void oldestQueuedSkipsJobsThatAreNotQueued() {
+        assertEquals(Optional.empty(), machine.oldestQueued());
+        submit("request-1", "job-1", "hello");
+        submit("request-2", "job-2", "hello");
+        assertEquals("job-1", machine.oldestQueued().orElseThrow().jobId());
+
+        claim("job-1", "worker-1");
+        assertEquals("job-2", machine.oldestQueued().orElseThrow().jobId());
+
+        expire("job-1", 1);
+        assertEquals("job-1", machine.oldestQueued().orElseThrow().jobId());
+
+        cancel("job-1");
+        cancel("job-2");
+        assertEquals(Optional.empty(), machine.oldestQueued());
     }
 
     @Test
