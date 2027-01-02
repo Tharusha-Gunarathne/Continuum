@@ -22,7 +22,7 @@ public class RaftLoop {
         peers.forEach((peerId, peer) -> {
                 node.createAppendEntries(peerId).ifPresent(request -> {
                     calls.submit(() -> {
-                        node.handleAppendEntriesResponse(peerId, request, peer.appendEntries(request));
+                        node.handleAppendEntriesResponse(peerId, request, peer.appendEntries(request), peers.size()+1);
                     });
                 });
         });

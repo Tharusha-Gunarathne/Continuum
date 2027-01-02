@@ -24,6 +24,7 @@ public class RaftNode {
 
     private final Map<String, Long> nextIndex = new HashMap<>();
     private final Map<String, Long> matchIndex = new HashMap<>();
+    private long commitIndex = 0;
 
     public synchronized void observeTerm(long term){
         if (term>currentTerm){
@@ -177,18 +178,34 @@ public class RaftNode {
         return log.get((int) index - 1).getTerm();
     }
 
-    public synchronized void handleAppendEntriesResponse(String peerId, AppendEntriesRequest request, AppendEntriesResponse response){
+    public synchronized void handleAppendEntriesResponse(String peerId, AppendEntriesRequest request, AppendEntriesResponse response, int clusterSize){
         observeTerm(response.getTerm());
 
         if (role != Role.LEADER || response.getTerm() < currentTerm) return;
         
         if(response.getSuccess()){
             long index = request.getPrevLogIndex() + request.getEntriesCount();
-            if(matchIndex().getOrDefault(peerId, 0L)<index) matchIndex.put(peerId, index); // problem : match index gets overwritten from previous requests
+            if(matchIndex().getOrDefault(peerId, 0L)<index) {
+                matchIndex.put(peerId, index); // problem : match index gets overwritten from previous requests
+                advanceCommitIndex(clusterSize);
+            }
             nextIndex.put(peerId, index+1);
         }else{
             if(currentTerm != request.getTerm()) return; // the answer is to a message from an old term
             nextIndex.put(peerId, request.getPrevLogIndex());
         }
+    }
+
+    private void advanceCommitIndex(int clusterSize){
+        long index=log.size();
+        long entriesMatched=0;
+        while(index>commitIndex){
+            for (Map.Entry<String, Long> entry : matchIndex.entrySet()) {
+                if(index==entry.getValue()) entriesMatched++;
+            }
+            if(currentTerm==termAt(index) && clusterSize/2<=entriesMatched) break;
+            --index;
+        }
+        commitIndex=index;
     }
 }

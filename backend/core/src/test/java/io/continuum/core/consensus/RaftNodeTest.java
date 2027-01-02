@@ -210,7 +210,7 @@ class RaftNodeTest {
 
         becomeLeader(node);                                   // leader again, in term 2
         // node-2 answers the old message: no, and I am in term 2
-        node.handleAppendEntriesResponse("node-2", old, answer(2, false));
+        node.handleAppendEntriesResponse("node-2", old, answer(2, false), 3);
 
         // the log is empty, so what comes before the next entry?
         assertEquals(0, node.createAppendEntries("node-2").orElseThrow().getPrevLogIndex());
@@ -230,9 +230,27 @@ class RaftNodeTest {
         AppendEntriesRequest second = node.createAppendEntries("node-2").orElseThrow();   // carries entries 1, 2, 3
 
         // both answers are yes, but the answer to "second" arrives before the answer to "first"
-        node.handleAppendEntriesResponse("node-2", second, answer(1, true));
-        node.handleAppendEntriesResponse("node-2", first, answer(1, true));
+        node.handleAppendEntriesResponse("node-2", second, answer(1, true), 3);
+        node.handleAppendEntriesResponse("node-2", first, answer(1, true), 3);
 
         assertEquals(3, node.matchIndex().get("node-2"));     // which entries does node-2 have?
+    }
+
+    @Test
+    void commitsAnOldEntryOnlyTogetherWithANewOne() {
+        RaftNode node = nodeWithTerms(1);
+        becomeLeader(node);
+        becomeLeader(node);
+
+        // node-2 says yes: it has entry 1
+        AppendEntriesRequest first = node.createAppendEntries("node-2").orElseThrow();
+        node.handleAppendEntriesResponse("node-2", first, answer(2, true), 3);
+        assertEquals(0, node.commitIndex());
+
+        // a new entry from term 2, and node-2 says yes again
+        node.log().add(entry(2, 2));
+        AppendEntriesRequest second = node.createAppendEntries("node-2").orElseThrow();
+        node.handleAppendEntriesResponse("node-2", second, answer(2, true), 3);
+        assertEquals(2, node.commitIndex());
     }
 }
